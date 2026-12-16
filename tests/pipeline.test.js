@@ -254,8 +254,25 @@ test("CLI preview and Studio server work end-to-end", async () => {
 
   const uploadRes = await fetch(`http://127.0.0.1:${port}/upload`);
   assert.equal(uploadRes.status, 200);
+  const uploadSlashRes = await fetch(`http://127.0.0.1:${port}/upload/`, { redirect: "manual" });
+  assert.equal(uploadSlashRes.status, 302);
+  assert.equal(uploadSlashRes.headers.get("location"), "/upload");
+  const trailingApiRes = await fetch(`http://127.0.0.1:${port}/api/auth/me/`);
+  assert.equal(trailingApiRes.status, 200);
+  const trailingApiJson = await trailingApiRes.json();
+  assert.equal(trailingApiJson.authenticated, false);
   const writeupsRes = await fetch(`http://127.0.0.1:${port}/writeups`);
   assert.equal(writeupsRes.status, 200);
+
+  const hugeBody = JSON.stringify({ token: "x".repeat(16 * 1024 * 1024) });
+  const oversizedRes = await fetch(`http://127.0.0.1:${port}/api/auth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: hugeBody
+  });
+  assert.equal(oversizedRes.status, 413);
+  const oversizedJson = await oversizedRes.json();
+  assert.match(oversizedJson.error, /Payload too large/);
 
   server.close();
   await fs.rm(tmpDir, { recursive: true, force: true });

@@ -151,28 +151,51 @@ async function loadDotEnv(cwd = process.cwd()) {
   }
 }
 
+async function readUpstreamJson(res, fallbackLabel = "Upstream service") {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${fallbackLabel} returned an unexpected non-JSON response (${res.status}).`);
+  }
+}
+
 function readJsonBody(req, limitBytes = 15 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let settled = false;
     req.on("data", (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > limitBytes) {
-        reject(new Error("Payload too large"));
-        req.destroy();
+        settled = true;
+        req.pause();
+        const err = new Error("Payload too large (max 15 MB). Resize or compress large images and retry.");
+        err.status = 413;
+        reject(err);
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
+      if (settled) return;
       if (chunks.length === 0) return resolve({});
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       } catch {
-        reject(new Error("Invalid JSON body"));
+        const err = new Error("Invalid JSON body");
+        err.status = 400;
+        reject(err);
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
   });
 }
 
@@ -196,7 +219,17 @@ function isOriginAllowed(req) {
 export function createStudioServer() {
   return http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", getBaseUrl(req));
-    const urlPath = reqUrl.pathname;
+    const rawPath = reqUrl.pathname;
+    if ((rawPath === "/upload/" || rawPath === "/writeups/") && req.method === "GET") {
+      res.writeHead(302, {
+        Location: `${rawPath.slice(0, -1)}${reqUrl.search}`,
+        "Cache-Control": "no-store",
+        ...BASE_SECURITY_HEADERS
+      });
+      res.end();
+      return;
+    }
+    const urlPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, "") : rawPath;
 
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && urlPath.startsWith("/api/") && !isOriginAllowed(req)) {
       return sendJson(res, 403, { error: "Cross-origin request rejected." });
@@ -257,7 +290,7 @@ export function createStudioServer() {
             code
           })
         });
-        const tokenData = await tokenRes.json();
+        const tokenData = await readUpstreamJson(tokenRes, "GitHub OAuth");
         if (!tokenData.access_token) {
           return sendJson(res, 400, { error: tokenData.error_description || "OAuth exchange failed" });
         }
@@ -289,7 +322,7 @@ export function createStudioServer() {
           headers: { Accept: "application/json", "Content-Type": "application/json" },
           body: JSON.stringify({ client_id: clientId, scope: "gist read:user" })
         });
-        const data = await ghRes.json();
+        const data = await readUpstreamJson(ghRes, "GitHub Device Flow");
         if (!ghRes.ok || data.error) {
           return sendJson(res, 400, { error: data.error_description || data.error || "Device flow failed" });
         }
@@ -313,7 +346,7 @@ export function createStudioServer() {
             grant_type: "urn:ietf:params:oauth:grant-type:device_code"
           })
         });
-        const data = await ghRes.json();
+        const data = await readUpstreamJson(ghRes, "GitHub OAuth token exchange");
         if (data.access_token) {
           const user = await fetchGithubUser(data.access_token);
           const sid = crypto.randomUUID();
@@ -347,7 +380,7 @@ export function createStudioServer() {
           { "Set-Cookie": createSessionCookieHeader(sid, req) }
         );
       } catch (err) {
-        return sendJson(res, 401, { error: err.message || "Invalid GitHub token" });
+        return sendJson(res, err.status || 401, { error: err.message || "Invalid GitHub token" });
       }
     }
 
@@ -376,7 +409,7 @@ export function createStudioServer() {
         if (!ghRes.ok) {
           return sendJson(res, ghRes.status, { error: "Failed to fetch Gists from GitHub." });
         }
-        const rawGists = await ghRes.json();
+        const rawGists = await readUpstreamJson(ghRes, "GitHub Gists API");
         const gists = rawGists
           .filter((g) => g.files && g.files["index.html"])
           .map((g) => ({
@@ -426,7 +459,7 @@ export function createStudioServer() {
         });
         return sendJson(res, 200, result);
       } catch (err) {
-        return sendJson(res, 500, { error: err.message || "Publish failed" });
+        return sendJson(res, err.status || 500, { error: err.message || "Publish failed" });
       }
     }
 

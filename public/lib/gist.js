@@ -14,6 +14,16 @@ export function toGistHostUrl(gistHtmlUrl) {
 
 export const toGistxyUrl = toGistHostUrl;
 
+async function parseJsonResponse(res, context) {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${context} returned non-JSON response (${res.status}). Please retry.`);
+  }
+}
+
 /**
  * Fetch the authenticated GitHub user profile for automatic author attribution.
  */
@@ -30,7 +40,7 @@ export async function fetchGithubUser(token, fetchImpl = globalThis.fetch) {
     const text = await res.text();
     throw new Error(`GitHub auth check failed (${res.status}): ${text}`);
   }
-  const data = await res.json();
+  const data = await parseJsonResponse(res, "GitHub user profile");
   return {
     login: data.login,
     name: data.name || data.login,
@@ -89,7 +99,7 @@ export async function publishUnlistedGist({
     throw new Error(`GitHub Gist API error (${res.status}): ${errBody}`);
   }
 
-  const data = await res.json();
+  const data = await parseJsonResponse(res, "GitHub Gist publish");
   const gistUrl = data.html_url;
   const gistxyUrl = toGistxyUrl(gistUrl);
 

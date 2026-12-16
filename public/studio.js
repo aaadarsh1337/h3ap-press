@@ -195,6 +195,25 @@ async function loadOptionalHighlightJs() {
   }
 }
 
+function resolveStudioUrl(relPath) {
+  const cleanRel = String(relPath || "").replace(/^\.\//, "");
+  const p = window.location.pathname || "/";
+  if (/^\/(upload|writeups)\/?$/.test(p)) {
+    return "/" + cleanRel;
+  }
+  return "./" + cleanRel;
+}
+
+async function readJsonSafe(res, label = "Server") {
+  const text = await res.text();
+  if (!text) return {};
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label} returned an unexpected HTML/non-JSON response (HTTP ${res.status}). If the server just woke up or an image is very large, retry in a moment.`);
+  }
+}
+
 async function blobToDataUri(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -204,14 +223,48 @@ async function blobToDataUri(blob) {
   });
 }
 
+async function fileToOptimizedDataUri(file) {
+  const lower = String(file?.name || "").toLowerCase();
+  const isAnimOrVector = /\.(svg|gif)$/i.test(lower) || file.type === "image/svg+xml" || file.type === "image/gif";
+  const rawDataUri = await blobToDataUri(file);
+  if (isAnimOrVector || file.size <= 700 * 1024) {
+    return rawDataUri;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      let { width, height } = img;
+      if (width <= maxDim && height <= maxDim && file.size <= 1.2 * 1024 * 1024) {
+        return resolve(rawDataUri);
+      }
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return resolve(rawDataUri);
+      ctx.drawImage(img, 0, 0, width, height);
+      const out = canvas.toDataURL("image/webp", 0.84);
+      resolve(out && out.length < rawDataUri.length ? out : rawDataUri);
+    };
+    img.onerror = () => resolve(rawDataUri);
+    img.src = rawDataUri;
+  });
+}
+
 async function bootstrapAssetsAndAuth() {
   try {
     const [platesRes, authorsRes] = await Promise.all([
-      fetch("./plates.json"),
-      fetch("./authors.json")
+      fetch(resolveStudioUrl("plates.json")),
+      fetch(resolveStudioUrl("authors.json"))
     ]);
-    if (platesRes.ok) platesManifest = await platesRes.json();
-    if (authorsRes.ok) teamRoster = await authorsRes.json();
+    if (platesRes.ok) platesManifest = await readJsonSafe(platesRes, "Plates");
+    if (authorsRes.ok) teamRoster = await readJsonSafe(authorsRes, "Authors");
   } catch {
     // Ignore asset bootstrap warning
   }
@@ -219,7 +272,7 @@ async function bootstrapAssetsAndAuth() {
   await Promise.all(
     Object.entries(platesManifest).map(async ([key, info]) => {
       try {
-        const res = await fetch("./" + info.file);
+        const res = await fetch(resolveStudioUrl(info.file));
         if (res.ok) {
           const blob = await res.blob();
           const dataUri = await blobToDataUri(blob);
@@ -234,29 +287,57 @@ async function bootstrapAssetsAndAuth() {
   await refreshAuthState();
 }
 
+async function fetchWithWakeRetry(url, options) {
+  let res = await fetch(url, options);
+  if ([502, 503, 504].includes(res.status)) {
+    await new Promise((r) => setTimeout(r, 1200));
+    res = await fetch(url, options);
+  }
+  return res;
+}
+
 async function refreshAuthState() {
-  try {
-    const res = await fetch("./api/auth/me");
-    if (res.ok) {
-      const data = await res.json();
-      state.auth = { isServerHost: true, ...data };
-      if (data.authenticated && data.user) {
-        const matched = teamRoster.find(
-          (a) => a.handle?.toLowerCase() === data.user.handle?.toLowerCase() || a.name?.toLowerCase() === data.user.name?.toLowerCase()
-        );
-        state.profile = matched || {
-          id: data.user.login.toLowerCase(),
-          name: data.user.name,
-          handle: data.user.handle,
-          role: "Author",
-          seal: deriveInitialSeal(data.user.name),
-          accent: AUTHOR_INK_PALETTE[0]
-        };
+  let fallbackStatic = false;
+  if (!window.location.protocol.startsWith("http")) {
+    fallbackStatic = true;
+  } else {
+    try {
+      const res = await fetchWithWakeRetry(resolveStudioUrl("api/auth/me"));
+      if (res.ok) {
+        const data = await readJsonSafe(res, "Auth status");
+        state.auth = { isServerHost: true, ...data };
+        if (data.authenticated && data.user) {
+          const matched = teamRoster.find(
+            (a) => a.handle?.toLowerCase() === data.user.handle?.toLowerCase() || a.name?.toLowerCase() === data.user.name?.toLowerCase()
+          );
+          state.profile = matched || {
+            id: data.user.login.toLowerCase(),
+            name: data.user.name,
+            handle: data.user.handle,
+            role: "Author",
+            seal: deriveInitialSeal(data.user.name),
+            accent: AUTHOR_INK_PALETTE[0]
+          };
+        } else {
+          state.profile = null;
+        }
+        updateHeaderIdentity();
+        return;
+      }
+      if (res.status >= 500) {
+        state.auth.isServerHost = true;
       } else {
-        state.profile = null;
+        fallbackStatic = true;
+      }
+    } catch {
+      if (/^\/(upload|writeups)\/?$/.test(window.location.pathname || "")) {
+        state.auth.isServerHost = true;
+      } else {
+        fallbackStatic = true;
       }
     }
-  } catch {
+  }
+  if (fallbackStatic) {
     state.auth.isServerHost = false;
     const savedTabToken = sessionStorage.getItem("h3ap_gh_token");
     if (savedTabToken) {
@@ -502,13 +583,13 @@ async function handleFiles(fileList) {
   if (state.hasPublishedCurrent) resetUploadWorkspace();
   for (const file of Array.from(fileList || [])) {
     const lower = file.name.toLowerCase();
-    if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+    if (lower.endsWith(".md") || lower.endsWith(".markdown") || file.type === "text/markdown") {
       const text = await file.text();
       const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       state.docs.push({ uid, filename: file.name, rawMarkdown: text, parsed: null, overrides: {} });
       state.selectedUid = uid;
-    } else if (/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(lower)) {
-      const dataUri = await blobToDataUri(file);
+    } else if (/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(lower) || (file.type && file.type.startsWith("image/"))) {
+      const dataUri = await fileToOptimizedDataUri(file);
       state.uploadedImages.set(file.name, dataUri);
       if (file.webkitRelativePath) {
         state.uploadedImages.set(file.webkitRelativePath.replace(/^[^/]+\//, ""), dataUri);
@@ -592,9 +673,9 @@ async function loadWriteupsList() {
 
   if (state.auth.isServerHost) {
     try {
-      const res = await fetch("./api/gists");
+      const res = await fetchWithWakeRetry(resolveStudioUrl("api/gists"));
       if (res.ok) {
-        const data = await res.json();
+        const data = await readJsonSafe(res, "Writeups list");
         remoteGists = data.gists || [];
         authed = Boolean(data.authenticated);
       }
@@ -608,7 +689,7 @@ async function loadWriteupsList() {
         headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${state.staticToken}` }
       });
       if (ghRes.ok) {
-        const raw = await ghRes.json();
+        const raw = await readJsonSafe(ghRes, "GitHub Gists");
         remoteGists = raw
           .filter((g) => g.files && g.files["index.html"])
           .map((g) => ({
@@ -677,8 +758,8 @@ async function loadWriteupsList() {
       btn.textContent = "Deleting...";
       try {
         if (state.auth.isServerHost) {
-          const delRes = await fetch(`./api/gists/${encodeURIComponent(g.id)}`, { method: "DELETE" });
-          const data = await delRes.json();
+          const delRes = await fetch(resolveStudioUrl(`api/gists/${encodeURIComponent(g.id)}`), { method: "DELETE" });
+          const data = await readJsonSafe(delRes, "Delete Gist");
           if (!delRes.ok) throw new Error(data.error || "Delete failed");
         } else if (state.staticToken) {
           await deleteGist({ token: state.staticToken, gistId: g.id });
@@ -734,7 +815,7 @@ function setupAuthDialog() {
 
   logoutBtn.addEventListener("click", async () => {
     if (state.auth.isServerHost) {
-      await fetch("./api/auth/logout", { method: "POST" });
+      await fetch(resolveStudioUrl("api/auth/logout"), { method: "POST" });
     }
     state.staticToken = "";
     sessionStorage.removeItem("h3ap_gh_token");
@@ -744,33 +825,41 @@ function setupAuthDialog() {
   });
 
   startDeviceFlowBtn.addEventListener("click", async () => {
-    const res = await fetch("./api/auth/device/start", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) return alert(data.error || "Unable to start GitHub login");
+    try {
+      const res = await fetch(resolveStudioUrl("api/auth/device/start"), { method: "POST" });
+      const data = await readJsonSafe(res, "Device login");
+      if (!res.ok) return alert(data.error || "Unable to start GitHub login");
 
-    deviceCodeBox.style.display = "";
-    deviceUserCode.textContent = data.user_code;
-    devicePollStatus.textContent = "Waiting for authorization...";
+      deviceCodeBox.style.display = "";
+      deviceUserCode.textContent = data.user_code;
+      devicePollStatus.textContent = "Waiting for authorization...";
 
-    const intervalMs = Math.max(5, Number(data.interval || 5)) * 1000;
-    clearInterval(devicePollTimer);
-    devicePollTimer = setInterval(async () => {
-      const pollRes = await fetch("./api/auth/device/poll", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ device_code: data.device_code })
-      });
-      const pollData = await pollRes.json();
-      if (pollData.authenticated) {
-        clearInterval(devicePollTimer);
-        await refreshAuthState();
-        authDialog.close();
-        if (state.view === "writeups") loadWriteupsList();
-      } else if (pollData.error && pollData.error !== "authorization_pending" && pollData.error !== "slow_down") {
-        clearInterval(devicePollTimer);
-        devicePollStatus.textContent = pollData.error;
-      }
-    }, intervalMs);
+      const intervalMs = Math.max(5, Number(data.interval || 5)) * 1000;
+      clearInterval(devicePollTimer);
+      devicePollTimer = setInterval(async () => {
+        try {
+          const pollRes = await fetch(resolveStudioUrl("api/auth/device/poll"), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ device_code: data.device_code })
+          });
+          const pollData = await readJsonSafe(pollRes, "Device login status");
+          if (pollData.authenticated) {
+            clearInterval(devicePollTimer);
+            await refreshAuthState();
+            authDialog.close();
+            if (state.view === "writeups") loadWriteupsList();
+          } else if (pollData.error && pollData.error !== "authorization_pending" && pollData.error !== "slow_down") {
+            clearInterval(devicePollTimer);
+            devicePollStatus.textContent = pollData.error;
+          }
+        } catch {
+          // Keep polling on transient error
+        }
+      }, intervalMs);
+    } catch (err) {
+      alert(err.message || "Unable to start GitHub login");
+    }
   });
 
   tokenLoginForm.addEventListener("submit", async (e) => {
@@ -778,36 +867,40 @@ function setupAuthDialog() {
     const token = githubTokenInput.value.trim();
     if (!token) return;
 
-    if (state.auth.isServerHost) {
-      const res = await fetch("./api/auth/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token })
-      });
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || "Sign-in failed");
-      githubTokenInput.value = "";
-      await refreshAuthState();
-    } else {
-      const user = await fetchGithubUser(token);
-      state.staticToken = token;
-      sessionStorage.setItem("h3ap_gh_token", token);
-      state.auth.authenticated = true;
-      state.auth.user = user;
-      state.profile = {
-        id: user.login.toLowerCase(),
-        name: user.name,
-        handle: user.handle,
-        role: "Author",
-        seal: deriveInitialSeal(user.name),
-        accent: AUTHOR_INK_PALETTE[0]
-      };
-      githubTokenInput.value = "";
-      updateHeaderIdentity();
-    }
+    try {
+      if (state.auth.isServerHost) {
+        const res = await fetch(resolveStudioUrl("api/auth/token"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token })
+        });
+        const data = await readJsonSafe(res, "Token sign-in");
+        if (!res.ok) return alert(data.error || "Sign-in failed");
+        githubTokenInput.value = "";
+        await refreshAuthState();
+      } else {
+        const user = await fetchGithubUser(token);
+        state.staticToken = token;
+        sessionStorage.setItem("h3ap_gh_token", token);
+        state.auth.authenticated = true;
+        state.auth.user = user;
+        state.profile = {
+          id: user.login.toLowerCase(),
+          name: user.name,
+          handle: user.handle,
+          role: "Author",
+          seal: deriveInitialSeal(user.name),
+          accent: AUTHOR_INK_PALETTE[0]
+        };
+        githubTokenInput.value = "";
+        updateHeaderIdentity();
+      }
 
-    authDialog.close();
-    if (state.view === "writeups") loadWriteupsList();
+      authDialog.close();
+      if (state.view === "writeups") loadWriteupsList();
+    } catch (err) {
+      alert(err.message || "Sign-in failed");
+    }
   });
 }
 
@@ -915,15 +1008,15 @@ async function init() {
     try {
       let res;
       if (state.auth.isServerHost) {
-        const apiRes = await fetch("./api/publish", {
+        const apiRes = await fetch(resolveStudioUrl("api/publish"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ files, description: desc, gistId })
         });
-        const data = await apiRes.json();
+        const data = await readJsonSafe(apiRes, "Publish");
         if (!apiRes.ok) {
           if (apiRes.status === 401) authBtn.click();
-          throw new Error(data.error || "Publish failed");
+          throw new Error(data.error || `Publish failed (HTTP ${apiRes.status})`);
         }
         res = data;
       } else if (state.staticToken) {
