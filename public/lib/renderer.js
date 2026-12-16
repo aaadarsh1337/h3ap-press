@@ -33,6 +33,40 @@ function buildStylesCss() {
   box-sizing: border-box;
 }
 
+:root {
+  color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #222229;
+  border-radius: 4px;
+  border: 2px solid #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--author-accent, #e11d2e);
+}
+
+::-webkit-scrollbar-corner {
+  background: #000000;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #222229 #000000;
+  }
+}
+
 html {
   scroll-behavior: smooth;
   background: var(--bg);

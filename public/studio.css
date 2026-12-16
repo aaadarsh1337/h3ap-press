@@ -19,6 +19,40 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+:root {
+  color-scheme: dark;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #222229;
+  border-radius: 4px;
+  border: 2px solid #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--red);
+}
+
+::-webkit-scrollbar-corner {
+  background: #000000;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #222229 #000000;
+  }
+}
+
 html, body {
   margin: 0;
   min-height: 100%;
@@ -605,7 +639,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 }
 
 .preview-warn { color: var(--red-hot); }
-#previewFrame { flex: 1; width: 100%; border: 0; background: var(--bg); }
+#previewFrame { flex: 1; width: 100%; border: 0; background: var(--bg); color-scheme: dark; }
 
 /* ==========================================================================
    WRITEUPS LIBRARY
