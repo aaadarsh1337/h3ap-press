@@ -1,0 +1,37 @@
+{
+  "hero": {
+    "file": "plates/hero.webp",
+    "objectPosition": "74% 38%",
+    "kanji": "\u8755",
+    "description": "Crimson eclipse & sumi ridge",
+    "sizeKB": 24.9
+  },
+  "blade": {
+    "file": "plates/blade.webp",
+    "objectPosition": "70% 35%",
+    "kanji": "\u5203",
+    "description": "Rain-soaked obsidian katana",
+    "sizeKB": 66.8
+  },
+  "courtyard": {
+    "file": "plates/courtyard.webp",
+    "objectPosition": "72% 45%",
+    "kanji": "\u9580",
+    "description": "Brutalist torii & crimson lantern",
+    "sizeKB": 52.4
+  },
+  "rooftop": {
+    "file": "plates/rooftop.webp",
+    "objectPosition": "78% 25%",
+    "kanji": "\u591c",
+    "description": "Rooftop watcher above crimson alley",
+    "sizeKB": 75.1
+  },
+  "monolith": {
+    "file": "plates/monolith.webp",
+    "objectPosition": "72% 40%",
+    "kanji": "\u7891",
+    "description": "Shattered obsidian monolith & crimson fractures",
+    "sizeKB": 56.6
+  }
+}

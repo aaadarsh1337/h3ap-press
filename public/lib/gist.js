@@ -1,0 +1,98 @@
+/**
+ * Convert a standard GitHub Gist URL into a live GistXY micro-site URL.
+ * Example: https://gist.github.com/alice/abc123 -> https://gist.gistxy.com/alice/abc123
+ */
+export function toGistxyUrl(gistHtmlUrl) {
+  const raw = String(gistHtmlUrl || "").trim();
+  if (!raw) return "";
+  return raw.replace("https://gist.github.com/", "https://gist.gistxy.com/");
+}
+
+/**
+ * Fetch the authenticated GitHub user profile for automatic author attribution.
+ */
+export async function fetchGithubUser(token, fetchImpl = globalThis.fetch) {
+  if (!token) throw new Error("GitHub token is required.");
+  const res = await fetchImpl("https://api.github.com/user", {
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token.trim()}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`GitHub auth check failed (${res.status}): ${text}`);
+  }
+  const data = await res.json();
+  return {
+    login: data.login,
+    name: data.name || data.login,
+    handle: `@${data.login}`,
+    avatarUrl: data.avatar_url
+  };
+}
+
+/**
+ * Create a new unlisted (secret) GitHub Gist (`public: false`) or update an existing Gist.
+ */
+export async function publishUnlistedGist({
+  token,
+  files,
+  description = "H3ap Press Writeup",
+  gistId = null,
+  fetchImpl = globalThis.fetch
+}) {
+  if (!token || !String(token).trim()) {
+    throw new Error("Missing GitHub token (requires `gist` scope).");
+  }
+  if (!files || typeof files !== "object" || Object.keys(files).length === 0) {
+    throw new Error("No files provided to publish.");
+  }
+
+  const gistFiles = {};
+  for (const [filename, content] of Object.entries(files)) {
+    if (content != null && String(content).length > 0) {
+      gistFiles[filename] = { content: String(content) };
+    }
+  }
+
+  const cleanId = gistId ? String(gistId).trim().replace(/^.*\/([a-f0-9]+)$/i, "$1") : null;
+  const endpoint = cleanId
+    ? `https://api.github.com/gists/${encodeURIComponent(cleanId)}`
+    : "https://api.github.com/gists";
+  const method = cleanId ? "PATCH" : "POST";
+
+  const payload = cleanId
+    ? { description, files: gistFiles }
+    : { description, public: false, files: gistFiles };
+
+  const res = await fetchImpl(endpoint, {
+    method,
+    headers: {
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${String(token).trim()}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    },
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`GitHub Gist API error (${res.status}): ${errBody}`);
+  }
+
+  const data = await res.json();
+  const gistUrl = data.html_url;
+  const gistxyUrl = toGistxyUrl(gistUrl);
+
+  return {
+    id: data.id,
+    public: Boolean(data.public),
+    owner: data.owner?.login || "",
+    gistUrl,
+    gistxyUrl,
+    files: Object.keys(data.files || {})
+  };
+}

@@ -1,0 +1,869 @@
+import { Marked } from "./vendor/marked.esm.js";
+import { parseWriteupWithDeps } from "./lib/parser-core.js";
+import { AUTHOR_INK_PALETTE, deriveInitialSeal, resolveAuthor } from "./lib/authors.js";
+import { renderWriteupBundle } from "./lib/renderer.js";
+import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "./lib/gist.js";
+
+const SAMPLE_MD = `---
+title: "ISOLATING CACHE-LINE CONTENTION"
+subtitle: "Reducing timer jitter and verifying clean microarchitectural traces."
+tags: [systems, benchmarks]
+art: "blade"
+---
+
+## Problem Statement
+
+When profiling shared-cache side channels on noisy hosts, OS scheduler migrations drown out sub-200-cycle differences.
+
+> [!NOTE]
+> Pinning the probe thread and serializing \`rdtsc\` with \`lfence\` drops p99 variance from 14.2% to 1.8%.
+
+## Measurement Harness
+
+\`\`\`c
+static inline uint64_t rdtsc_ordered(void) {
+    uint32_t lo, hi;
+    __asm__ volatile("lfence\\n\\trdtsc" : "=a"(lo), "=d"(hi));
+    return ((uint64_t)hi << 32) | lo;
+}
+\`\`\`
+
+| Configuration | Median Hit | Median Miss | p99 Jitter |
+| :--- | :--- | :--- | :--- |
+| Default scheduler | 58 cycles | 240 cycles | 14.2% |
+| Core-pinned + \`lfence\` | 43 cycles | 218 cycles | 1.8% |
+`;
+
+let hljsInstance = null;
+let platesManifest = {};
+const plateDataUris = {};
+let teamRoster = [];
+
+const state = {
+  view: "home",
+  docs: [],
+  selectedUid: null,
+  uploadedImages: new Map(),
+  profile: null,
+  auth: {
+    isServerHost: false,
+    authenticated: false,
+    user: null,
+    authMethods: { oauth: false, deviceFlow: false, serverEnvToken: false }
+  },
+  staticToken: "",
+  history: loadHistory(),
+  lastBundle: null
+};
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem("mp_gist_history");
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(entry) {
+  state.history = [entry, ...state.history.filter((h) => h.id !== entry.id)].slice(0, 12);
+  localStorage.setItem("mp_gist_history", JSON.stringify(state.history));
+}
+
+function setView(viewName, updateHash = true) {
+  const valid = ["home", "upload", "writeups"].includes(viewName) ? viewName : "home";
+  state.view = valid;
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${valid}`));
+  document.querySelectorAll(".nav-link[data-nav]").forEach((l) => {
+    l.classList.toggle("is-active", l.dataset.nav === valid);
+  });
+  if (updateHash && window.location.hash !== `#${valid}`) {
+    history.replaceState(null, "", `#${valid}`);
+  }
+  if (valid === "writeups") loadWriteupsList();
+}
+
+const navSeal = document.getElementById("navSeal");
+const authBtn = document.getElementById("authBtn");
+
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const newDraftBtn = document.getElementById("newDraftBtn");
+const loadSampleBtn = document.getElementById("loadSampleBtn");
+const exportHtmlBtn = document.getElementById("exportHtmlBtn");
+const publishBtn = document.getElementById("publishBtn");
+const assetCount = document.getElementById("assetCount");
+const editorGrid = document.getElementById("editorGrid");
+const reelQueue = document.getElementById("reelQueue");
+const folioTitleRow = document.getElementById("folioTitleRow");
+const folioTitleInput = document.getElementById("folioTitleInput");
+const metaTitle = document.getElementById("metaTitle");
+const metaSubtitle = document.getElementById("metaSubtitle");
+const metaAuthorInput = document.getElementById("metaAuthorInput");
+const authorRosterList = document.getElementById("authorRosterList");
+const metaDate = document.getElementById("metaDate");
+const metaTags = document.getElementById("metaTags");
+const updateGistIdInput = document.getElementById("updateGistIdInput");
+const plateGrid = document.getElementById("plateGrid");
+const rawMarkdownEditor = document.getElementById("rawMarkdownEditor");
+const previewFrame = document.getElementById("previewFrame");
+const previewMetaLabel = document.getElementById("previewMetaLabel");
+const previewWarnings = document.getElementById("previewWarnings");
+const publishResult = document.getElementById("publishResult");
+const gistxyLink = document.getElementById("gistxyLink");
+const gistRawLink = document.getElementById("gistRawLink");
+const copyGistxyBtn = document.getElementById("copyGistxyBtn");
+
+const gistsList = document.getElementById("gistsList");
+const gistsAuthNotice = document.getElementById("gistsAuthNotice");
+const refreshGistsBtn = document.getElementById("refreshGistsBtn");
+const writeupsLoginBtn = document.getElementById("writeupsLoginBtn");
+
+const authDialog = document.getElementById("authDialog");
+const closeAuthDialog = document.getElementById("closeAuthDialog");
+const authSignedInBox = document.getElementById("authSignedInBox");
+const authSignedOutBox = document.getElementById("authSignedOutBox");
+const authUserSummary = document.getElementById("authUserSummary");
+const logoutBtn = document.getElementById("logoutBtn");
+const oauthSection = document.getElementById("oauthSection");
+const deviceSection = document.getElementById("deviceSection");
+const startDeviceFlowBtn = document.getElementById("startDeviceFlowBtn");
+const deviceCodeBox = document.getElementById("deviceCodeBox");
+const deviceUserCode = document.getElementById("deviceUserCode");
+const devicePollStatus = document.getElementById("devicePollStatus");
+const tokenLoginForm = document.getElementById("tokenLoginForm");
+const githubTokenInput = document.getElementById("githubTokenInput");
+
+async function loadOptionalHighlightJs() {
+  try {
+    const mod = await import("https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/es/highlight.min.js");
+    hljsInstance = mod.default || mod;
+    if (state.docs.length > 0) reparseAllAndPreview();
+  } catch {
+    // Offline fallback
+  }
+}
+
+async function blobToDataUri(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function bootstrapAssetsAndAuth() {
+  try {
+    const [platesRes, authorsRes] = await Promise.all([
+      fetch("./plates.json"),
+      fetch("./authors.json")
+    ]);
+    if (platesRes.ok) platesManifest = await platesRes.json();
+    if (authorsRes.ok) teamRoster = await authorsRes.json();
+  } catch {
+    // Ignore asset bootstrap warning
+  }
+
+  await Promise.all(
+    Object.entries(platesManifest).map(async ([key, info]) => {
+      try {
+        const res = await fetch("./" + info.file);
+        if (res.ok) {
+          const blob = await res.blob();
+          const dataUri = await blobToDataUri(blob);
+          plateDataUris[key] = { key, ...info, dataUri };
+        }
+      } catch {
+        // Skip failed plate
+      }
+    })
+  );
+
+  await refreshAuthState();
+}
+
+async function refreshAuthState() {
+  try {
+    const res = await fetch("./api/auth/me");
+    if (res.ok) {
+      const data = await res.json();
+      state.auth = { isServerHost: true, ...data };
+      if (data.authenticated && data.user) {
+        const matched = teamRoster.find(
+          (a) => a.handle?.toLowerCase() === data.user.handle?.toLowerCase() || a.name?.toLowerCase() === data.user.name?.toLowerCase()
+        );
+        state.profile = matched || {
+          id: data.user.login.toLowerCase(),
+          name: data.user.name,
+          handle: data.user.handle,
+          role: "Author",
+          seal: deriveInitialSeal(data.user.name),
+          accent: AUTHOR_INK_PALETTE[0]
+        };
+      } else {
+        state.profile = null;
+      }
+    }
+  } catch {
+    state.auth.isServerHost = false;
+    const savedTabToken = sessionStorage.getItem("h3ap_gh_token");
+    if (savedTabToken) {
+      try {
+        const user = await fetchGithubUser(savedTabToken);
+        state.staticToken = savedTabToken;
+        state.auth.authenticated = true;
+        state.auth.user = user;
+        state.profile = {
+          id: user.login.toLowerCase(),
+          name: user.name,
+          handle: user.handle,
+          role: "Author",
+          seal: deriveInitialSeal(user.name),
+          accent: AUTHOR_INK_PALETTE[0]
+        };
+      } catch {
+        sessionStorage.removeItem("h3ap_gh_token");
+      }
+    }
+  }
+  updateHeaderIdentity();
+}
+
+function updateHeaderIdentity() {
+  if (state.auth.authenticated && state.auth.user) {
+    const p = state.profile;
+    navSeal.textContent = p?.seal || deriveInitialSeal(state.auth.user.name);
+    navSeal.style.background = p?.accent || "#E11D2E";
+    authBtn.textContent = state.auth.user.handle;
+  } else {
+    navSeal.textContent = "堆";
+    navSeal.style.background = "#E11D2E";
+    authBtn.textContent = "Sign in with GitHub";
+  }
+}
+
+function getEffectiveRoster() {
+  const list = [...teamRoster];
+  if (state.profile && state.profile.name) {
+    const exists = list.some((a) => a.id === state.profile.id || a.name.toLowerCase() === state.profile.name.toLowerCase());
+    if (!exists) list.unshift(state.profile);
+  }
+  return list;
+}
+
+function parseDocEntry(entry) {
+  const parsed = parseWriteupWithDeps(entry.rawMarkdown, { Marked, hljs: hljsInstance }, { filename: entry.filename });
+  const ov = entry.overrides || {};
+  if (ov.title !== undefined) parsed.meta.title = ov.title || parsed.meta.title;
+  if (ov.subtitle !== undefined) parsed.meta.subtitle = ov.subtitle;
+  if (ov.author !== undefined) parsed.meta.author = ov.author;
+  if (ov.author_handle !== undefined) parsed.meta.author_handle = ov.author_handle;
+  if (ov.author_role !== undefined) parsed.meta.author_role = ov.author_role;
+  if (ov.seal !== undefined) parsed.meta.seal = ov.seal;
+  if (ov.accent !== undefined) parsed.meta.accent = ov.accent;
+  if (ov.date !== undefined) parsed.meta.date = ov.date;
+  if (ov.tags !== undefined) parsed.meta.tags = ov.tags;
+  if (ov.art !== undefined) parsed.meta.art = ov.art;
+  entry.parsed = parsed;
+  return entry;
+}
+
+function resolveBrowserInlineImages(html) {
+  const warnings = [];
+  const imgRegex = /(<img\b[^>]*\bsrc=")([^"]+)("[^>]*>)/gi;
+  let updated = html;
+  const seen = new Set();
+
+  for (const m of html.matchAll(imgRegex)) {
+    const rawAttr = m[2];
+    if (seen.has(rawAttr)) continue;
+    seen.add(rawAttr);
+    const decoded = decodeURIComponent(rawAttr.replace(/&amp;/g, "&").split(/[?#]/)[0]);
+    if (/^(https?:|data:|blob:)/i.test(decoded)) continue;
+
+    const normalized = decoded.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
+    const baseName = normalized.split("/").pop();
+    const dataUri =
+      state.uploadedImages.get(decoded) ||
+      state.uploadedImages.get(normalized) ||
+      state.uploadedImages.get(baseName);
+
+    if (dataUri) {
+      updated = updated.replaceAll(`src="${rawAttr}"`, `src="${dataUri}"`);
+    } else {
+      warnings.push(`Missing image: ${decoded}`);
+    }
+  }
+  return { html: updated, warnings };
+}
+
+function rebuildBundleAndPreview() {
+  if (state.docs.length === 0) {
+    state.lastBundle = null;
+    editorGrid.style.display = "none";
+    publishBtn.disabled = true;
+    exportHtmlBtn.disabled = true;
+    return;
+  }
+
+  editorGrid.style.display = "grid";
+  const allWarnings = [];
+  const roster = getEffectiveRoster();
+  const compiledDocs = state.docs.map((entry) => {
+    parseDocEntry(entry);
+    const { html, warnings } = resolveBrowserInlineImages(entry.parsed.html);
+    allWarnings.push(...warnings);
+    return { ...entry.parsed, html };
+  });
+
+  const platesByKey = {};
+  for (const doc of compiledDocs) {
+    if (doc.meta.art && doc.meta.art !== "none" && plateDataUris[doc.meta.art]) {
+      platesByKey[doc.meta.art] = plateDataUris[doc.meta.art];
+    }
+  }
+
+  const gistBundle = renderWriteupBundle({
+    writeups: compiledDocs,
+    platesByKey,
+    roster,
+    fallbackAuthor: state.profile,
+    folioTitle: folioTitleInput.value.trim() || "H3ap Folio",
+    inlineAll: false
+  });
+
+  const previewBundle = renderWriteupBundle({
+    writeups: compiledDocs,
+    platesByKey,
+    roster,
+    fallbackAuthor: state.profile,
+    folioTitle: folioTitleInput.value.trim() || "H3ap Folio",
+    inlineAll: true
+  });
+
+  state.lastBundle = { gistBundle, previewBundle };
+  publishBtn.disabled = false;
+  exportHtmlBtn.disabled = false;
+  previewFrame.srcdoc = previewBundle.standaloneHtml;
+  previewMetaLabel.textContent =
+    compiledDocs.length > 1
+      ? `${compiledDocs.length} writeups`
+      : `${compiledDocs[0].wordCount} words · ${compiledDocs[0].readingTime} min read`;
+  previewWarnings.textContent = allWarnings.length > 0 ? allWarnings[0] : "";
+}
+
+function renderQueue() {
+  folioTitleRow.style.display = state.docs.length > 1 ? "" : "none";
+  reelQueue.style.display = state.docs.length > 1 ? "flex" : "none";
+  if (state.docs.length <= 1) return;
+
+  const roster = getEffectiveRoster();
+  reelQueue.innerHTML = "";
+  state.docs.forEach((entry, idx) => {
+    parseDocEntry(entry);
+    const author = resolveAuthor(entry.parsed.meta, roster, state.profile);
+    const card = document.createElement("div");
+    card.className = "queue-card" + (entry.uid === state.selectedUid ? " is-selected" : "");
+    card.style.setProperty("--q-accent", author.accent);
+    card.innerHTML = `
+      <div>
+        <div class="q-title">${String(idx + 1).padStart(2, "0")} · ${entry.parsed.meta.title}</div>
+        <div class="q-sub">${author.seal} ${author.name}</div>
+      </div>
+      <div class="q-actions">
+        <button type="button" class="q-icon-btn" data-move="-1">↑</button>
+        <button type="button" class="q-icon-btn" data-move="1">↓</button>
+        <button type="button" class="q-icon-btn" data-remove>×</button>
+      </div>
+    `;
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("[data-remove]")) {
+        state.docs.splice(idx, 1);
+        if (state.selectedUid === entry.uid) state.selectedUid = state.docs[0]?.uid || null;
+        reparseAllAndPreview();
+        return;
+      }
+      const moveBtn = e.target.closest("[data-move]");
+      if (moveBtn) {
+        const swapIdx = idx + Number(moveBtn.dataset.move);
+        if (swapIdx >= 0 && swapIdx < state.docs.length) {
+          [state.docs[idx], state.docs[swapIdx]] = [state.docs[swapIdx], state.docs[idx]];
+          reparseAllAndPreview();
+        }
+        return;
+      }
+      state.selectedUid = entry.uid;
+      renderQueue();
+      renderInspector();
+    });
+    reelQueue.appendChild(card);
+  });
+}
+
+function renderInspector() {
+  const entry = state.docs.find((d) => d.uid === state.selectedUid);
+  if (!entry) return;
+  parseDocEntry(entry);
+  const meta = entry.parsed.meta;
+  const roster = getEffectiveRoster();
+  const resolved = resolveAuthor(meta, roster, state.profile);
+
+  metaTitle.value = meta.title || "";
+  metaSubtitle.value = meta.subtitle || "";
+  metaDate.value = meta.date || "";
+  metaTags.value = (meta.tags || []).join(", ");
+  rawMarkdownEditor.value = entry.rawMarkdown;
+  metaAuthorInput.value = resolved.name || "";
+
+  authorRosterList.innerHTML = "";
+  const seen = new Set();
+  const candidates = [...roster];
+  if (!candidates.some((a) => a.name.toLowerCase() === resolved.name.toLowerCase())) {
+    candidates.unshift(resolved);
+  }
+  candidates.forEach((a) => {
+    const key = a.name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const opt = document.createElement("option");
+    opt.value = a.name;
+    authorRosterList.appendChild(opt);
+  });
+
+  plateGrid.innerHTML = "";
+  const plateChoices = [
+    ...Object.keys(platesManifest).map((k) => ({ key: k, label: k, dataUri: plateDataUris[k]?.dataUri })),
+    { key: "none", label: "none", dataUri: null }
+  ];
+  plateChoices.forEach((p) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "plate-option" + (meta.art === p.key ? " is-active" : "");
+    btn.innerHTML = p.dataUri
+      ? `<img src="${p.dataUri}" alt="${p.label}" /><span>${p.label}</span>`
+      : `<div style="height:36px;display:grid;place-items:center;margin-bottom:0.2rem;color:#52525b">none</div><span>none</span>`;
+    btn.addEventListener("click", () => {
+      entry.overrides.art = p.key;
+      reparseAllAndPreview();
+    });
+    plateGrid.appendChild(btn);
+  });
+}
+
+function reparseAllAndPreview() {
+  renderQueue();
+  renderInspector();
+  rebuildBundleAndPreview();
+}
+
+async function handleFiles(fileList) {
+  for (const file of Array.from(fileList || [])) {
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
+      const text = await file.text();
+      const uid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      state.docs.push({ uid, filename: file.name, rawMarkdown: text, parsed: null, overrides: {} });
+      state.selectedUid = uid;
+    } else if (/\.(png|jpe?g|webp|gif|svg|avif)$/i.test(lower)) {
+      const dataUri = await blobToDataUri(file);
+      state.uploadedImages.set(file.name, dataUri);
+      if (file.webkitRelativePath) {
+        state.uploadedImages.set(file.webkitRelativePath.replace(/^[^/]+\//, ""), dataUri);
+      }
+    }
+  }
+  assetCount.textContent = `${state.uploadedImages.size} image${state.uploadedImages.size === 1 ? "" : "s"}`;
+  setView("upload");
+  reparseAllAndPreview();
+}
+
+function bindEditorInputs() {
+  const getActive = () => state.docs.find((d) => d.uid === state.selectedUid);
+
+  metaTitle.addEventListener("input", () => {
+    const d = getActive();
+    if (!d) return;
+    d.overrides.title = metaTitle.value;
+    renderQueue();
+    rebuildBundleAndPreview();
+  });
+
+  metaSubtitle.addEventListener("input", () => {
+    const d = getActive();
+    if (!d) return;
+    d.overrides.subtitle = metaSubtitle.value;
+    rebuildBundleAndPreview();
+  });
+
+  metaDate.addEventListener("change", () => {
+    const d = getActive();
+    if (!d) return;
+    d.overrides.date = metaDate.value;
+    rebuildBundleAndPreview();
+  });
+
+  metaTags.addEventListener("input", () => {
+    const d = getActive();
+    if (!d) return;
+    d.overrides.tags = metaTags.value.split(",").map((s) => s.trim()).filter(Boolean);
+    rebuildBundleAndPreview();
+  });
+
+  metaAuthorInput.addEventListener("input", () => {
+    const d = getActive();
+    if (!d) return;
+    const typed = metaAuthorInput.value.trim();
+    const chosen = getEffectiveRoster().find((a) => a.name.toLowerCase() === typed.toLowerCase());
+    if (chosen) {
+      d.overrides.author = chosen.name;
+      d.overrides.author_handle = chosen.handle;
+      d.overrides.author_role = chosen.role;
+      d.overrides.seal = chosen.seal;
+      d.overrides.accent = chosen.accent;
+    } else {
+      d.overrides.author = typed || undefined;
+      delete d.overrides.author_handle;
+      delete d.overrides.author_role;
+      delete d.overrides.seal;
+      delete d.overrides.accent;
+    }
+    renderQueue();
+    rebuildBundleAndPreview();
+  });
+
+  rawMarkdownEditor.addEventListener("input", () => {
+    const d = getActive();
+    if (!d) return;
+    d.rawMarkdown = rawMarkdownEditor.value;
+    renderQueue();
+    rebuildBundleAndPreview();
+  });
+
+  folioTitleInput.addEventListener("input", () => rebuildBundleAndPreview());
+}
+
+async function loadWriteupsList() {
+  gistsList.innerHTML = "";
+  let remoteGists = [];
+  let authed = state.auth.authenticated;
+
+  if (state.auth.isServerHost) {
+    try {
+      const res = await fetch("./api/gists");
+      if (res.ok) {
+        const data = await res.json();
+        remoteGists = data.gists || [];
+        authed = Boolean(data.authenticated);
+      }
+    } catch {
+      // Ignore
+    }
+  } else if (state.staticToken) {
+    authed = true;
+    try {
+      const ghRes = await fetch("https://api.github.com/gists?per_page=30", {
+        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${state.staticToken}` }
+      });
+      if (ghRes.ok) {
+        const raw = await ghRes.json();
+        remoteGists = raw
+          .filter((g) => g.files && g.files["index.html"])
+          .map((g) => ({
+            id: g.id,
+            description: g.description || "Untitled Writeup",
+            updatedAt: g.updated_at,
+            gistUrl: g.html_url,
+            gistxyUrl: toGistxyUrl(g.html_url)
+          }));
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  gistsAuthNotice.style.display = authed ? "none" : "";
+  if (!authed) return;
+
+  const merged = [...remoteGists];
+  for (const h of state.history) {
+    if (!merged.some((g) => g.id === h.id)) merged.push(h);
+  }
+
+  if (merged.length === 0) {
+    gistsList.innerHTML = '<div class="quiet-notice">No writeups published yet.</div>';
+    return;
+  }
+
+  merged.forEach((g) => {
+    const row = document.createElement("div");
+    row.className = "writeup-row";
+    const dateStr = g.updatedAt ? g.updatedAt.slice(0, 10) : "Unlisted";
+    row.innerHTML = `
+      <div>
+        <div class="w-title">${g.description || g.title || "Untitled Writeup"}</div>
+        <div class="w-meta">${dateStr} · Unlisted</div>
+      </div>
+      <div class="w-actions">
+        <button type="button" class="btn-ghost" data-copy-url="${g.gistxyUrl}">Copy link</button>
+        <button type="button" class="btn-ghost" data-edit-id="${g.id}">Update</button>
+        <a class="btn-primary" href="${g.gistxyUrl}" target="_blank" rel="noopener noreferrer">Open ↗</a>
+      </div>
+    `;
+    row.querySelector("[data-copy-url]").addEventListener("click", async (e) => {
+      await navigator.clipboard.writeText(g.gistxyUrl);
+      e.target.textContent = "Copied";
+      setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
+    });
+    row.querySelector("[data-edit-id]").addEventListener("click", () => {
+      updateGistIdInput.value = g.id;
+      setView("upload");
+    });
+    gistsList.appendChild(row);
+  });
+}
+
+function setupAuthDialog() {
+  let devicePollTimer = null;
+
+  const openAuthModal = () => {
+    clearInterval(devicePollTimer);
+    if (state.auth.authenticated && state.auth.user) {
+      authSignedInBox.style.display = "";
+      authSignedOutBox.style.display = "none";
+      authUserSummary.textContent = `Signed in as ${state.auth.user.name} (${state.auth.user.handle}).`;
+    } else {
+      authSignedInBox.style.display = "none";
+      authSignedOutBox.style.display = "";
+      oauthSection.style.display = state.auth.authMethods?.oauth ? "" : "none";
+      deviceSection.style.display = state.auth.authMethods?.deviceFlow ? "" : "none";
+      deviceCodeBox.style.display = "none";
+    }
+    authDialog.showModal();
+  };
+
+  authBtn.addEventListener("click", openAuthModal);
+  writeupsLoginBtn.addEventListener("click", openAuthModal);
+  closeAuthDialog.addEventListener("click", () => {
+    clearInterval(devicePollTimer);
+    authDialog.close();
+  });
+
+  logoutBtn.addEventListener("click", async () => {
+    if (state.auth.isServerHost) {
+      await fetch("./api/auth/logout", { method: "POST" });
+    }
+    state.staticToken = "";
+    sessionStorage.removeItem("h3ap_gh_token");
+    await refreshAuthState();
+    authDialog.close();
+    if (state.view === "writeups") loadWriteupsList();
+  });
+
+  startDeviceFlowBtn.addEventListener("click", async () => {
+    const res = await fetch("./api/auth/device/start", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || "Unable to start GitHub login");
+
+    deviceCodeBox.style.display = "";
+    deviceUserCode.textContent = data.user_code;
+    devicePollStatus.textContent = "Waiting for authorization...";
+
+    const intervalMs = Math.max(5, Number(data.interval || 5)) * 1000;
+    clearInterval(devicePollTimer);
+    devicePollTimer = setInterval(async () => {
+      const pollRes = await fetch("./api/auth/device/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ device_code: data.device_code })
+      });
+      const pollData = await pollRes.json();
+      if (pollData.authenticated) {
+        clearInterval(devicePollTimer);
+        await refreshAuthState();
+        authDialog.close();
+        if (state.view === "writeups") loadWriteupsList();
+      } else if (pollData.error && pollData.error !== "authorization_pending" && pollData.error !== "slow_down") {
+        clearInterval(devicePollTimer);
+        devicePollStatus.textContent = pollData.error;
+      }
+    }, intervalMs);
+  });
+
+  tokenLoginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const token = githubTokenInput.value.trim();
+    if (!token) return;
+
+    if (state.auth.isServerHost) {
+      const res = await fetch("./api/auth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Sign-in failed");
+      githubTokenInput.value = "";
+      await refreshAuthState();
+    } else {
+      const user = await fetchGithubUser(token);
+      state.staticToken = token;
+      sessionStorage.setItem("h3ap_gh_token", token);
+      state.auth.authenticated = true;
+      state.auth.user = user;
+      state.profile = {
+        id: user.login.toLowerCase(),
+        name: user.name,
+        handle: user.handle,
+        role: "Author",
+        seal: deriveInitialSeal(user.name),
+        accent: AUTHOR_INK_PALETTE[0]
+      };
+      githubTokenInput.value = "";
+      updateHeaderIdentity();
+    }
+
+    authDialog.close();
+    if (state.view === "writeups") loadWriteupsList();
+  });
+}
+
+async function init() {
+  localStorage.removeItem("mp_github_token");
+  localStorage.removeItem("mp_author_profile");
+
+  document.querySelectorAll("[data-nav]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      setView(el.dataset.nav);
+    });
+  });
+
+  await bootstrapAssetsAndAuth();
+  loadOptionalHighlightJs();
+  bindEditorInputs();
+  setupAuthDialog();
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    handleFiles(fileInput.files);
+    fileInput.value = "";
+  });
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("is-dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("is-dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("is-dragover");
+    handleFiles(e.dataTransfer.files);
+  });
+
+  newDraftBtn.addEventListener("click", () => {
+    const num = state.docs.length + 1;
+    const uid = `${Date.now()}-${num}`;
+    state.docs.push({
+      uid,
+      filename: `draft-${num}.md`,
+      rawMarkdown: `# New Writeup\n\n## Overview\n\nStart writing...\n`,
+      parsed: null,
+      overrides: {}
+    });
+    state.selectedUid = uid;
+    reparseAllAndPreview();
+  });
+
+  loadSampleBtn.addEventListener("click", () => {
+    const uid = `${Date.now()}-sample`;
+    state.docs.push({
+      uid,
+      filename: "cache-timing.md",
+      rawMarkdown: SAMPLE_MD,
+      parsed: null,
+      overrides: {}
+    });
+    state.selectedUid = uid;
+    reparseAllAndPreview();
+  });
+
+  exportHtmlBtn.addEventListener("click", () => {
+    if (!state.lastBundle) return;
+    const html = state.lastBundle.previewBundle.standaloneHtml;
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${state.docs[0]?.parsed?.slug || "writeup"}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  publishBtn.addEventListener("click", async () => {
+    if (!state.lastBundle) return;
+    const files = state.lastBundle.gistBundle.files;
+    const enriched = state.lastBundle.gistBundle.enriched;
+    const desc =
+      enriched.length > 1
+        ? `${folioTitleInput.value.trim() || "H3ap Folio"} (${enriched.length} writeups)`
+        : `${enriched[0].title} — ${enriched[0].author.name}`;
+    const gistId = updateGistIdInput.value.trim() || null;
+
+    publishBtn.disabled = true;
+    publishBtn.textContent = "Publishing...";
+
+    try {
+      let res;
+      if (state.auth.isServerHost) {
+        const apiRes = await fetch("./api/publish", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ files, description: desc, gistId })
+        });
+        const data = await apiRes.json();
+        if (!apiRes.ok) {
+          if (apiRes.status === 401) authBtn.click();
+          throw new Error(data.error || "Publish failed");
+        }
+        res = data;
+      } else if (state.staticToken) {
+        res = await publishUnlistedGist({ token: state.staticToken, files, description: desc, gistId });
+      } else {
+        authBtn.click();
+        throw new Error("Sign in with GitHub first.");
+      }
+
+      publishResult.style.display = "";
+      gistxyLink.href = res.gistxyUrl;
+      gistxyLink.textContent = res.gistxyUrl;
+      gistRawLink.href = res.gistUrl;
+      updateGistIdInput.value = res.id;
+      saveHistory({ id: res.id, description: desc, gistUrl: res.gistUrl, gistxyUrl: res.gistxyUrl, updatedAt: new Date().toISOString() });
+    } catch (err) {
+      if (err.message !== "Sign in with GitHub first.") alert(err.message);
+    } finally {
+      publishBtn.disabled = false;
+      publishBtn.textContent = "Publish";
+    }
+  });
+
+  copyGistxyBtn.addEventListener("click", async () => {
+    if (!gistxyLink.textContent) return;
+    await navigator.clipboard.writeText(gistxyLink.textContent);
+    copyGistxyBtn.textContent = "Copied";
+    setTimeout(() => { copyGistxyBtn.textContent = "Copy link"; }, 1600);
+  });
+
+  refreshGistsBtn.addEventListener("click", loadWriteupsList);
+
+  const initialHash = window.location.hash.replace(/^#/, "");
+  setView(initialHash || "home", false);
+}
+
+init();

@@ -1,0 +1,381 @@
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, "..");
+const PUBLIC_DIR = path.resolve(ROOT_DIR, "public");
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".svg": "image/svg+xml"
+};
+
+const sessions = new Map(); // sid -> { token, user, createdAt }
+const oauthStates = new Map(); // state -> expiresAt
+let runtimeSessionSecret = crypto.randomBytes(32).toString("hex");
+
+function getSessionSecret() {
+  return process.env.SESSION_SECRET || runtimeSessionSecret;
+}
+
+function signValue(val) {
+  const sig = crypto.createHmac("sha256", getSessionSecret()).update(val).digest("base64url");
+  return `${val}.${sig}`;
+}
+
+function verifySignedValue(signed) {
+  if (!signed || !signed.includes(".")) return null;
+  const idx = signed.lastIndexOf(".");
+  const val = signed.slice(0, idx);
+  const sig = signed.slice(idx + 1);
+  const expected = crypto.createHmac("sha256", getSessionSecret()).update(val).digest("base64url");
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return val;
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || "";
+  const out = {};
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    out[part.slice(0, eq).trim()] = decodeURIComponent(part.slice(eq + 1).trim());
+  }
+  return out;
+}
+
+function getSession(req) {
+  const cookies = parseCookies(req);
+  const sid = verifySignedValue(cookies.mp_sid);
+  if (!sid) return null;
+  return sessions.get(sid) || null;
+}
+
+function createSessionCookieHeader(sid, req) {
+  const isHttps = req.headers["x-forwarded-proto"] === "https";
+  const parts = [
+    `mp_sid=${encodeURIComponent(signValue(sid))}`,
+    "Path=/",
+    "HttpOnly",
+    "SameSite=Lax",
+    "Max-Age=604800"
+  ];
+  if (isHttps) parts.push("Secure");
+  return parts.join("; ");
+}
+
+function clearSessionCookieHeader() {
+  return "mp_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+}
+
+function sendJson(res, status, data, extraHeaders = {}) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...extraHeaders });
+  res.end(JSON.stringify(data));
+}
+
+async function loadDotEnv(cwd = process.cwd()) {
+  try {
+    const raw = await fs.readFile(path.join(cwd, ".env"), "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+      if (!process.env[key]) process.env[key] = val;
+    }
+  } catch {
+    // Optional .env
+  }
+}
+
+function readJsonBody(req, limitBytes = 15 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error("Payload too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function getBaseUrl(req) {
+  const proto = req.headers["x-forwarded-proto"] || "http";
+  const host = req.headers.host || "127.0.0.1:4178";
+  return `${proto}://${host}`;
+}
+
+export function createStudioServer() {
+  return http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url || "/", getBaseUrl(req));
+    const urlPath = reqUrl.pathname;
+
+    // 1. Auth status & available login methods
+    if ((urlPath === "/api/status" || urlPath === "/api/auth/me") && req.method === "GET") {
+      const sess = getSession(req);
+      const clientId = process.env.GITHUB_CLIENT_ID || "";
+      const clientSecret = process.env.GITHUB_CLIENT_SECRET || "";
+      return sendJson(res, 200, {
+        authenticated: Boolean(sess),
+        user: sess?.user || null,
+        hasServerToken: Boolean(process.env.GITHUB_TOKEN),
+        authMethods: {
+          oauth: Boolean(clientId && clientSecret),
+          deviceFlow: Boolean(clientId),
+          serverEnvToken: Boolean(process.env.GITHUB_TOKEN)
+        }
+      });
+    }
+
+    // 2. GitHub OAuth Web Flow
+    if (urlPath === "/auth/github" && req.method === "GET") {
+      const clientId = process.env.GITHUB_CLIENT_ID;
+      const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+      if (!clientId || !clientSecret) {
+        return sendJson(res, 400, { error: "GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET are not configured." });
+      }
+      const state = crypto.randomBytes(16).toString("hex");
+      oauthStates.set(state, Date.now() + 10 * 60 * 1000);
+      const redirectUri = `${getBaseUrl(req)}/auth/github/callback`;
+      const ghAuthUrl = new URL("https://github.com/login/oauth/authorize");
+      ghAuthUrl.searchParams.set("client_id", clientId);
+      ghAuthUrl.searchParams.set("redirect_uri", redirectUri);
+      ghAuthUrl.searchParams.set("scope", "gist read:user");
+      ghAuthUrl.searchParams.set("state", state);
+      res.writeHead(302, { Location: ghAuthUrl.toString() });
+      res.end();
+      return;
+    }
+
+    if (urlPath === "/auth/github/callback" && req.method === "GET") {
+      const code = reqUrl.searchParams.get("code");
+      const state = reqUrl.searchParams.get("state");
+      const exp = oauthStates.get(state);
+      oauthStates.delete(state);
+      if (!code || !state || !exp || Date.now() > exp) {
+        return sendJson(res, 400, { error: "Invalid or expired OAuth state." });
+      }
+      try {
+        const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: process.env.GITHUB_CLIENT_ID,
+            client_secret: process.env.GITHUB_CLIENT_SECRET,
+            code
+          })
+        });
+        const tokenData = await tokenRes.json();
+        if (!tokenData.access_token) {
+          return sendJson(res, 400, { error: tokenData.error_description || "OAuth exchange failed" });
+        }
+        const user = await fetchGithubUser(tokenData.access_token);
+        const sid = crypto.randomUUID();
+        sessions.set(sid, { token: tokenData.access_token, user, createdAt: Date.now() });
+        res.writeHead(302, {
+          Location: "/#writeups",
+          "Set-Cookie": createSessionCookieHeader(sid, req)
+        });
+        res.end();
+      } catch (err) {
+        sendJson(res, 500, { error: err.message });
+      }
+      return;
+    }
+
+    // 3. GitHub Device Flow (needs only GITHUB_CLIENT_ID)
+    if (urlPath === "/api/auth/device/start" && req.method === "POST") {
+      const clientId = process.env.GITHUB_CLIENT_ID;
+      if (!clientId) {
+        return sendJson(res, 400, { error: "GITHUB_CLIENT_ID is not configured on the server." });
+      }
+      try {
+        const ghRes = await fetch("https://github.com/login/device/code", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({ client_id: clientId, scope: "gist read:user" })
+        });
+        const data = await ghRes.json();
+        if (!ghRes.ok || data.error) {
+          return sendJson(res, 400, { error: data.error_description || data.error || "Device flow failed" });
+        }
+        return sendJson(res, 200, data);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message });
+      }
+    }
+
+    if (urlPath === "/api/auth/device/poll" && req.method === "POST") {
+      const clientId = process.env.GITHUB_CLIENT_ID;
+      if (!clientId) return sendJson(res, 400, { error: "GITHUB_CLIENT_ID not configured" });
+      try {
+        const body = await readJsonBody(req);
+        const ghRes = await fetch("https://github.com/login/oauth/access_token", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: clientId,
+            device_code: body.device_code,
+            grant_type: "urn:ietf:params:oauth:grant-type:device_code"
+          })
+        });
+        const data = await ghRes.json();
+        if (data.access_token) {
+          const user = await fetchGithubUser(data.access_token);
+          const sid = crypto.randomUUID();
+          sessions.set(sid, { token: data.access_token, user, createdAt: Date.now() });
+          return sendJson(
+            res,
+            200,
+            { authenticated: true, user },
+            { "Set-Cookie": createSessionCookieHeader(sid, req) }
+          );
+        }
+        return sendJson(res, 200, { authenticated: false, error: data.error || "authorization_pending" });
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message });
+      }
+    }
+
+    // 4. Token Login stored in HttpOnly session cookie (never stored in browser localStorage)
+    if (urlPath === "/api/auth/token" && req.method === "POST") {
+      try {
+        const body = await readJsonBody(req);
+        const token = String(body.token || "").trim();
+        if (!token) return sendJson(res, 400, { error: "Token is required." });
+        const user = await fetchGithubUser(token);
+        const sid = crypto.randomUUID();
+        sessions.set(sid, { token, user, createdAt: Date.now() });
+        return sendJson(
+          res,
+          200,
+          { authenticated: true, user },
+          { "Set-Cookie": createSessionCookieHeader(sid, req) }
+        );
+      } catch (err) {
+        return sendJson(res, 401, { error: err.message || "Invalid GitHub token" });
+      }
+    }
+
+    if (urlPath === "/api/auth/logout" && req.method === "POST") {
+      const cookies = parseCookies(req);
+      const sid = verifySignedValue(cookies.mp_sid);
+      if (sid) sessions.delete(sid);
+      return sendJson(res, 200, { authenticated: false }, { "Set-Cookie": clearSessionCookieHeader() });
+    }
+
+    // 5. List ONLY the signed-in user's own writeup gists (never expose a shared server token's gists)
+    if (urlPath === "/api/gists" && req.method === "GET") {
+      const sess = getSession(req);
+      if (!sess?.token) {
+        return sendJson(res, 200, { authenticated: false, gists: [] });
+      }
+      const token = sess.token;
+      try {
+        const ghRes = await fetch("https://api.github.com/gists?per_page=30", {
+          headers: {
+            Accept: "application/vnd.github+json",
+            Authorization: `Bearer ${token}`,
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        });
+        if (!ghRes.ok) {
+          return sendJson(res, ghRes.status, { error: "Failed to fetch Gists from GitHub." });
+        }
+        const rawGists = await ghRes.json();
+        const gists = rawGists
+          .filter((g) => g.files && g.files["index.html"])
+          .map((g) => ({
+            id: g.id,
+            description: g.description || "Untitled Writeup",
+            public: Boolean(g.public),
+            updatedAt: g.updated_at,
+            gistUrl: g.html_url,
+            gistxyUrl: toGistxyUrl(g.html_url),
+            files: Object.keys(g.files)
+          }));
+        return sendJson(res, 200, { authenticated: Boolean(sess), gists });
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message });
+      }
+    }
+
+    // 6. Publish unlisted Gist using HttpOnly session token or server .env token
+    if (urlPath === "/api/publish" && req.method === "POST") {
+      try {
+        const sess = getSession(req);
+        const token = sess?.token || process.env.GITHUB_TOKEN;
+        if (!token) {
+          return sendJson(res, 401, { error: "Please sign in with GitHub before publishing." });
+        }
+        const body = await readJsonBody(req);
+        const result = await publishUnlistedGist({
+          token,
+          files: body.files,
+          description: body.description,
+          gistId: body.gistId || null
+        });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 500, { error: err.message || "Publish failed" });
+      }
+    }
+
+    // 7. Static Studio files
+    const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+    const safeTarget = path.resolve(PUBLIC_DIR, relPath);
+    if (!safeTarget.startsWith(PUBLIC_DIR)) {
+      res.writeHead(403);
+      res.end("Forbidden");
+      return;
+    }
+
+    try {
+      const data = await fs.readFile(safeTarget);
+      const ext = path.extname(safeTarget).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+      res.end(data);
+    } catch {
+      res.writeHead(404);
+      res.end("Not found");
+    }
+  });
+}
+
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isDirectRun) {
+  await loadDotEnv();
+  const port = Number(process.env.PORT || 4178);
+  const server = createStudioServer();
+  server.listen(port, "127.0.0.1", () => {
+    console.log(`H3ap Press running at http://127.0.0.1:${port}`);
+  });
+}

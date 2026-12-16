@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>H3ap Press</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='2' fill='%23E11D2E'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' fill='%23FFFFFF' font-family='serif'%3E%E5%A0%86%3C/text%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Serif+JP:wght@500;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="./studio.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a href="#home" class="brand" data-nav="home">
+          <span class="brand-seal" id="navSeal">堆</span>
+          <span class="brand-name">H3ap Press</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="#home" class="nav-link is-active" data-nav="home">Home</a>
+          <a href="#upload" class="nav-link" data-nav="upload">Upload</a>
+          <a href="#writeups" class="nav-link" data-nav="writeups">My Writeups</a>
+        </nav>
+      </div>
+
+      <div class="nav-right">
+        <button type="button" class="btn-login" id="authBtn">Sign in with GitHub</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- VIEW 1: HOMEPAGE -->
+  <section class="view is-active" id="view-home">
+    <div class="home-hero">
+      <div class="home-hero-bg" aria-hidden="true">
+        <img src="./plates/hero.webp" id="homeHeroImg" alt="" />
+        <div class="home-hero-fade"></div>
+      </div>
+
+      <div class="home-hero-inner">
+        <h1 class="hero-title">Publish clean writeups in seconds.</h1>
+        <p class="hero-desc">
+          Drop your Markdown, choose an art backdrop, and share an unlisted link with your team.
+        </p>
+        <div class="hero-cta">
+          <button type="button" class="btn-primary" data-nav="upload">Upload Writeup</button>
+          <button type="button" class="btn-ghost" data-nav="writeups">My Writeups</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-pillars">
+      <div class="pillar">
+        <span class="pillar-num">01</span>
+        <h3>Markdown + Images</h3>
+        <p>Drop notes, code blocks, and diagrams together in one place.</p>
+      </div>
+      <div class="pillar">
+        <span class="pillar-num">02</span>
+        <h3>Team Attribution</h3>
+        <p>Each author keeps a distinct seal, handle, and multi-reel folio view.</p>
+      </div>
+      <div class="pillar">
+        <span class="pillar-num">03</span>
+        <h3>Unlisted by Default</h3>
+        <p>Every writeup stays unlisted—only people with the link can open it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 2: UPLOAD & PUBLISH -->
+  <section class="view" id="view-upload">
+    <div class="upload-container">
+      <div class="upload-topbar">
+        <div>
+          <h2 class="view-title">Upload</h2>
+          <p class="view-sub">Drop one file for a standalone writeup, or multiple files for a folio.</p>
+        </div>
+        <div class="upload-actions">
+          <button type="button" class="btn-ghost" id="newDraftBtn">New draft</button>
+          <button type="button" class="btn-ghost" id="loadSampleBtn">Sample</button>
+          <button type="button" class="btn-ghost" id="exportHtmlBtn" disabled>Export HTML</button>
+          <button type="button" class="btn-primary" id="publishBtn" disabled>Publish</button>
+        </div>
+      </div>
+
+      <div class="publish-banner" id="publishResult" style="display:none;">
+        <div>
+          <span class="banner-tag">Unlisted Link Ready</span>
+          <a id="gistxyLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+        </div>
+        <div class="banner-actions">
+          <button type="button" class="btn-ghost" id="copyGistxyBtn">Copy link</button>
+          <a class="btn-ghost" id="gistRawLink" href="#" target="_blank" rel="noopener noreferrer">Source ↗</a>
+        </div>
+      </div>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Drop markdown or image files">
+        <input type="file" id="fileInput" multiple accept=".md,.markdown,.png,.jpg,.jpeg,.webp,.gif,.svg" hidden />
+        <div class="drop-title">Drop <code>.md</code> files and images here</div>
+        <div class="drop-sub">or click to browse · <span id="assetCount">0 images</span></div>
+      </div>
+
+      <div class="editor-grid" id="editorGrid" style="display:none;">
+        <div class="editor-controls">
+          <div class="reel-tabs" id="reelQueue"></div>
+
+          <div class="field-row" id="folioTitleRow" style="display:none;">
+            <label for="folioTitleInput">Folio title</label>
+            <input id="folioTitleInput" type="text" value="H3ap Folio" />
+          </div>
+
+          <div class="field-grid-2">
+            <div class="field-row">
+              <label for="metaTitle">Title</label>
+              <input id="metaTitle" type="text" />
+            </div>
+            <div class="field-row">
+              <label for="metaAuthorInput">Author</label>
+              <input id="metaAuthorInput" type="text" list="authorRosterList" placeholder="Author name" />
+              <datalist id="authorRosterList"></datalist>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <label for="metaSubtitle">Subtitle</label>
+            <input id="metaSubtitle" type="text" placeholder="Optional summary" />
+          </div>
+
+          <div class="field-row">
+            <label>Art</label>
+            <div class="plate-strip" id="plateGrid"></div>
+          </div>
+
+          <details class="more-details">
+            <summary>Source &amp; options</summary>
+            <div class="field-grid-2" style="margin-top:0.75rem;">
+              <div class="field-row">
+                <label for="metaDate">Date</label>
+                <input id="metaDate" type="date" />
+              </div>
+              <div class="field-row">
+                <label for="metaTags">Tags</label>
+                <input id="metaTags" type="text" placeholder="systems, notes" />
+              </div>
+            </div>
+            <div class="field-row">
+              <label for="updateGistIdInput">Existing link ID (to update)</label>
+              <input id="updateGistIdInput" type="text" placeholder="Optional" />
+            </div>
+            <div class="field-row">
+              <label for="rawMarkdownEditor">Markdown</label>
+              <textarea id="rawMarkdownEditor" rows="12" spellcheck="false"></textarea>
+            </div>
+          </details>
+        </div>
+
+        <div class="editor-preview">
+          <div class="preview-meta">
+            <span id="previewMetaLabel">Preview</span>
+            <span class="preview-warn" id="previewWarnings"></span>
+          </div>
+          <iframe id="previewFrame" title="Writeup Preview"></iframe>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- VIEW 3: MY WRITEUPS (PRIVATE TO SIGNED-IN USER) -->
+  <section class="view" id="view-writeups">
+    <div class="writeups-container">
+      <div class="upload-topbar">
+        <div>
+          <h2 class="view-title">My Writeups</h2>
+          <p class="view-sub">Only visible to your signed-in GitHub account. Share links manually with your team.</p>
+        </div>
+        <div class="upload-actions">
+          <button type="button" class="btn-ghost" id="refreshGistsBtn">Refresh</button>
+          <button type="button" class="btn-primary" data-nav="upload">New Writeup</button>
+        </div>
+      </div>
+
+      <div class="writeups-section" id="myGistsSection">
+        <div id="gistsAuthNotice" class="quiet-notice" style="display:none;">
+          Sign in with GitHub to view your unlisted writeups.
+          <button type="button" class="inline-action" id="writeupsLoginBtn">Sign in →</button>
+        </div>
+        <div class="writeups-list" id="gistsList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SIGN IN WITH GITHUB MODAL -->
+  <dialog class="modal-dialog" id="authDialog">
+    <div class="dialog-card">
+      <div class="dialog-head">
+        <h3>GitHub Account</h3>
+        <button type="button" class="close-x" id="closeAuthDialog">×</button>
+      </div>
+
+      <div id="authSignedInBox" style="display:none;">
+        <p class="hint-text" id="authUserSummary"></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn-ghost" id="logoutBtn">Sign out</button>
+        </div>
+      </div>
+
+      <div id="authSignedOutBox">
+        <div id="oauthSection" style="display:none; margin-bottom:1rem;">
+          <a href="/auth/github" class="btn-primary btn-block">Continue with GitHub</a>
+        </div>
+
+        <div id="deviceSection" style="display:none; margin-bottom:1rem;">
+          <button type="button" class="btn-primary btn-block" id="startDeviceFlowBtn">Continue with GitHub Code</button>
+          <div id="deviceCodeBox" class="device-box" style="display:none;">
+            <div>Enter code at <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">github.com/login/device</a></div>
+            <div class="device-code" id="deviceUserCode"></div>
+            <div class="hint-text" id="devicePollStatus">Waiting for authorization...</div>
+          </div>
+        </div>
+
+        <form id="tokenLoginForm">
+          <div class="field-row">
+            <label for="githubTokenInput">Access token (<code>gist</code> scope)</label>
+            <input id="githubTokenInput" type="password" placeholder="ghp_... or github_pat_..." required autocomplete="off" />
+          </div>
+          <div class="dialog-actions">
+            <button type="submit" class="btn-primary">Sign in</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./studio.js"></script>
+</body>
+</html>
