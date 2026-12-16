@@ -24,9 +24,9 @@ function buildStylesCss() {
   --font-mono: "Courier Prime", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-jp: "Noto Serif JP", serif;
 
-  --content-width: 72ch;
-  --shell-width: 920px;
-  --gutter: clamp(1.25rem, 3.5vw, 2.5rem);
+  --content-width: 100%;
+  --shell-width: 860px;
+  --gutter: clamp(1.25rem, 3.5vw, 2.75rem);
 }
 
 *, *::before, *::after {
@@ -84,8 +84,27 @@ body {
   overflow-x: hidden;
 }
 
+.reader-layout {
+  width: 100%;
+  margin: 0 auto;
+}
+
+.toc-box {
+  display: none;
+}
+
+.toc-box-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--red-bright);
+  margin-bottom: 0.75rem;
+}
+
 .page-frame {
   max-width: var(--shell-width);
+  width: 100%;
   margin: 0 auto;
   background: #040406;
   min-height: 100vh;
@@ -102,6 +121,48 @@ body {
     border-radius: 6px;
     overflow: clip;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85);
+  }
+}
+
+@media (min-width: 1160px) {
+  .reader-layout.has-toc {
+    display: grid;
+    grid-template-columns: 210px minmax(0, var(--shell-width));
+    justify-content: center;
+    align-items: start;
+    column-gap: 1.5rem;
+  }
+
+  .reader-layout.has-toc .toc-box {
+    display: block;
+    grid-column: 1;
+    width: 100%;
+    position: sticky;
+    top: 2rem;
+    padding: 1rem 1.1rem;
+    background: #040406;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 6px;
+    max-height: calc(100vh - 4rem);
+    overflow-y: auto;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
+  }
+
+  .reader-layout.has-toc .page-frame {
+    grid-column: 2;
+    margin: 0;
+  }
+}
+
+@media (min-width: 1380px) {
+  .reader-layout.has-toc {
+    grid-template-columns: 1fr minmax(0, var(--shell-width)) 1fr;
+    justify-content: stretch;
+  }
+
+  .reader-layout.has-toc .toc-box {
+    justify-self: end;
+    width: 220px;
   }
 }
 
@@ -475,39 +536,12 @@ body.is-switching .writeup-article {
    READING WORKSPACE
    ========================================================================== */
 .reader-shell {
-  margin: 0 auto;
   padding: 2rem var(--gutter) 3.5rem;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2rem;
-}
-
-@media (min-width: 880px) {
-  .reader-shell.has-toc {
-    grid-template-columns: 185px minmax(0, 1fr);
-    align-items: start;
-    gap: 2.5rem;
-  }
 }
 
 .article-column {
   min-width: 0;
   width: 100%;
-}
-
-.toc-rail {
-  display: none;
-}
-
-@media (min-width: 880px) {
-  .reader-shell.has-toc .toc-rail {
-    display: block;
-    position: sticky;
-    top: 4.5rem;
-    align-self: start;
-    max-height: calc(100vh - 6rem);
-    overflow-y: auto;
-  }
 }
 
 .toc-list {
@@ -554,7 +588,7 @@ body.is-switching .writeup-article {
   margin-bottom: 2rem;
 }
 
-@media (min-width: 880px) {
+@media (min-width: 1160px) {
   .mobile-toc {
     display: none;
   }
@@ -575,9 +609,7 @@ body.is-switching .writeup-article {
    WRITEUP PROSE (NO CLUTTER, CLEAN RHYTHM)
    ========================================================================== */
 .writeup-article {
-  max-width: var(--content-width);
   width: 100%;
-  margin: 0;
   min-width: 0;
 }
 
@@ -931,10 +963,21 @@ export function buildRuntimeJs({ isFolio }) {
     if (scrollProgress) scrollProgress.style.width = pct + "%";
 
     const links = document.querySelectorAll(".toc-link");
+    const headings = Array.from(document.querySelectorAll(".writeup-article h2[id], .writeup-article h3[id]"));
     let activeId = null;
-    document.querySelectorAll(".writeup-article h2[id], .writeup-article h3[id]").forEach((h) => {
-      if (h.getBoundingClientRect().top <= 130) activeId = h.id;
-    });
+
+    if (headings.length > 0) {
+      const atBottom = docHeight > 0 && scrollTop >= docHeight - 40;
+      if (atBottom) {
+        activeId = headings[headings.length - 1].id;
+      } else {
+        headings.forEach((h) => {
+          if (h.getBoundingClientRect().top <= 150) activeId = h.id;
+        });
+        if (!activeId) activeId = headings[0].id;
+      }
+    }
+
     links.forEach((l) => {
       l.classList.toggle("is-active", activeId && l.getAttribute("href") === "#" + activeId);
     });
@@ -1006,7 +1049,7 @@ function initFolioScript() {
   const metaRead = document.getElementById("metaRead");
   const tagRow = document.getElementById("tagRow");
   const articleBody = document.getElementById("articleBody");
-  const readerShell = document.getElementById("readerShell");
+  const readerLayout = document.getElementById("readerLayout");
   const tocDesktop = document.getElementById("tocDesktop");
   const tocMobile = document.getElementById("tocMobile");
   const footerAuthor = document.getElementById("footerAuthor");
@@ -1028,7 +1071,7 @@ function initFolioScript() {
       .join("");
     if (tocDesktop) tocDesktop.innerHTML = items;
     if (tocMobile) tocMobile.innerHTML = items;
-    if (readerShell) readerShell.classList.toggle("has-toc", (headings || []).length > 0);
+    if (readerLayout) readerLayout.classList.toggle("has-toc", (headings || []).length > 0);
     const mobileBox = document.getElementById("mobileTocBox");
     if (mobileBox) mobileBox.style.display = (headings || []).length > 0 ? "" : "none";
   }
@@ -1280,7 +1323,13 @@ export function renderWriteupBundle({
   <div class="splice-flash" id="spliceFlash" aria-hidden="true"></div>
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
-  <div class="page-frame">
+  <div class="reader-layout${hasToc ? " has-toc" : ""}" id="readerLayout">
+    <aside class="toc-box" aria-label="Contents">
+      <div class="toc-box-label">Contents</div>
+      <ol class="toc-list" id="tocDesktop">${tocHtml}</ol>
+    </aside>
+
+    <div class="page-frame">
     <header class="site-header" id="siteHeader">
     <div class="header-inner">
       <a href="#top" class="brand">
@@ -1325,11 +1374,7 @@ export function renderWriteupBundle({
       </div>
     </section>
 
-    <div class="reader-shell${hasToc ? " has-toc" : ""}" id="readerShell">
-      <aside class="toc-rail" aria-label="Contents">
-        <ol class="toc-list" id="tocDesktop">${tocHtml}</ol>
-      </aside>
-
+    <div class="reader-shell" id="readerShell">
       <div class="article-column">
         <details class="mobile-toc" id="mobileTocBox" style="${hasToc ? "" : "display:none;"}">
           <summary>Contents</summary>
@@ -1343,19 +1388,20 @@ export function renderWriteupBundle({
     </div>
   </main>
 
-  <div class="img-lightbox" id="imgLightbox" role="dialog" aria-modal="true" aria-label="Expanded figure">
-    <div>
-      <img id="imgLightboxImg" src="" alt="" />
-      <div class="img-lightbox-cap" id="imgLightboxCap"></div>
-    </div>
-  </div>
-
     <footer class="retro-footer">
       <div class="footer-inner">
         <span id="footerAuthor">${escapeHtml(active.author.seal)} ${escapeHtml(active.author.name)}${active.author.handle ? ` · ${escapeHtml(active.author.handle)}` : ""}</span>
         <a href="#top" class="footer-up">↑ Top</a>
       </div>
     </footer>
+  </div>
+  </div>
+
+  <div class="img-lightbox" id="imgLightbox" role="dialog" aria-modal="true" aria-label="Expanded figure">
+    <div>
+      <img id="imgLightboxImg" src="" alt="" />
+      <div class="img-lightbox-cap" id="imgLightboxCap"></div>
+    </div>
   </div>
 
   ${bodyScripts}
