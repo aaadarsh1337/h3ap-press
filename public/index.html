@@ -21,14 +21,14 @@
   <header class="navbar">
     <div class="nav-inner">
       <div class="nav-left">
-        <a href="#home" class="brand" data-nav="home">
+        <a href="/" class="brand" data-nav="home">
           <span class="brand-seal" id="navSeal">堆</span>
           <span class="brand-name">H3ap Press</span>
         </a>
         <nav class="nav-links" aria-label="Main navigation">
-          <a href="#home" class="nav-link is-active" data-nav="home">Home</a>
-          <a href="#upload" class="nav-link" data-nav="upload">Upload</a>
-          <a href="#writeups" class="nav-link" data-nav="writeups">My Writeups</a>
+          <a href="/" class="nav-link is-active" data-nav="home">Home</a>
+          <a href="/upload" class="nav-link" data-nav="upload">Upload</a>
+          <a href="/writeups" class="nav-link" data-nav="writeups">My Writeups</a>
         </nav>
       </div>
 
@@ -94,14 +94,26 @@
       </div>
 
       <div class="publish-banner" id="publishResult" style="display:none;">
+        <div class="banner-links">
+          <div class="banner-row">
+            <span class="banner-tag">Live link</span>
+            <a id="gistxyLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+            <button type="button" class="btn-ghost" id="copyGistxyBtn">Copy</button>
+          </div>
+          <div class="banner-row">
+            <span class="banner-tag">Raw gist</span>
+            <a id="gistRawLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+            <button type="button" class="btn-ghost" id="copyGistRawBtn">Copy</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="update-banner" id="updateBanner" style="display:none;">
         <div>
-          <span class="banner-tag">Unlisted Link Ready</span>
-          <a id="gistxyLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+          <span class="banner-tag">Updating existing Gist</span>
+          <span class="update-target-text" id="updateTargetText"></span>
         </div>
-        <div class="banner-actions">
-          <button type="button" class="btn-ghost" id="copyGistxyBtn">Copy link</button>
-          <a class="btn-ghost" id="gistRawLink" href="#" target="_blank" rel="noopener noreferrer">Source ↗</a>
-        </div>
+        <button type="button" class="btn-ghost" id="clearUpdateBtn">Cancel</button>
       </div>
 
       <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Drop markdown or image files">

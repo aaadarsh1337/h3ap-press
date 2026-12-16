@@ -2,7 +2,7 @@ import { Marked } from "./vendor/marked.esm.js";
 import { parseWriteupWithDeps, escapeHtml } from "./lib/parser-core.js";
 import { AUTHOR_INK_PALETTE, deriveInitialSeal, resolveAuthor } from "./lib/authors.js";
 import { renderWriteupBundle } from "./lib/renderer.js";
-import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "./lib/gist.js";
+import { deleteGist, fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "./lib/gist.js";
 
 const SAMPLE_MD = `---
 title: "ISOLATING CACHE-LINE CONTENTION"
@@ -70,15 +70,38 @@ function saveHistory(entry) {
   localStorage.setItem("mp_gist_history", JSON.stringify(state.history));
 }
 
-function setView(viewName, updateHash = true) {
+function syncUpdateBanner(label = "") {
+  const id = updateGistIdInput.value.trim();
+  if (id) {
+    updateBanner.style.display = "";
+    updateTargetText.textContent = label ? `${label} (${id.slice(0, 10)})` : id;
+    publishBtn.textContent = "Save Update";
+  } else {
+    updateBanner.style.display = "none";
+    updateTargetText.textContent = "";
+    publishBtn.textContent = "Publish";
+  }
+}
+
+const VIEW_PATHS = { home: "/", upload: "/upload", writeups: "/writeups" };
+
+function viewFromPath(pathname) {
+  const clean = String(pathname || "/").replace(/\/+$/, "") || "/";
+  if (clean === "/upload") return "upload";
+  if (clean === "/writeups") return "writeups";
+  return "home";
+}
+
+function setView(viewName, updateUrl = true) {
   const valid = ["home", "upload", "writeups"].includes(viewName) ? viewName : "home";
   state.view = valid;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${valid}`));
   document.querySelectorAll(".nav-link[data-nav]").forEach((l) => {
     l.classList.toggle("is-active", l.dataset.nav === valid);
   });
-  if (updateHash && window.location.hash !== `#${valid}`) {
-    history.replaceState(null, "", `#${valid}`);
+  const targetPath = VIEW_PATHS[valid];
+  if (updateUrl && state.auth.isServerHost && window.location.pathname !== targetPath) {
+    history.pushState({ view: valid }, "", targetPath);
   }
   if (valid === "writeups") loadWriteupsList();
 }
@@ -113,6 +136,10 @@ const publishResult = document.getElementById("publishResult");
 const gistxyLink = document.getElementById("gistxyLink");
 const gistRawLink = document.getElementById("gistRawLink");
 const copyGistxyBtn = document.getElementById("copyGistxyBtn");
+const copyGistRawBtn = document.getElementById("copyGistRawBtn");
+const updateBanner = document.getElementById("updateBanner");
+const updateTargetText = document.getElementById("updateTargetText");
+const clearUpdateBtn = document.getElementById("clearUpdateBtn");
 
 const gistsList = document.getElementById("gistsList");
 const gistsAuthNotice = document.getElementById("gistsAuthNotice");
@@ -234,14 +261,11 @@ async function refreshAuthState() {
 }
 
 function updateHeaderIdentity() {
+  navSeal.textContent = "堆";
+  navSeal.style.background = "#E11D2E";
   if (state.auth.authenticated && state.auth.user) {
-    const p = state.profile;
-    navSeal.textContent = p?.seal || deriveInitialSeal(state.auth.user.name);
-    navSeal.style.background = p?.accent || "#E11D2E";
     authBtn.textContent = state.auth.user.handle;
   } else {
-    navSeal.textContent = "堆";
-    navSeal.style.background = "#E11D2E";
     authBtn.textContent = "Sign in with GitHub";
   }
 }
@@ -594,14 +618,17 @@ async function loadWriteupsList() {
     row.className = "writeup-row";
     const dateStr = g.updatedAt ? g.updatedAt.slice(0, 10) : "Unlisted";
     const safeUrl = /^https?:\/\//i.test(String(g.gistxyUrl || "")) ? g.gistxyUrl : "#";
+    const safeGistUrl = /^https?:\/\//i.test(String(g.gistUrl || "")) ? g.gistUrl : "#";
     row.innerHTML = `
       <div>
         <div class="w-title">${escapeHtml(g.description || g.title || "Untitled Writeup")}</div>
-        <div class="w-meta">${escapeHtml(dateStr)} · Unlisted</div>
+        <div class="w-meta">${escapeHtml(dateStr)} · Unlisted · <a href="${escapeHtml(safeGistUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeGistUrl)}</a></div>
       </div>
       <div class="w-actions">
         <button type="button" class="btn-ghost" data-copy-url="${escapeHtml(safeUrl)}">Copy link</button>
+        <button type="button" class="btn-ghost" data-copy-gist="${escapeHtml(safeGistUrl)}">Copy gist</button>
         <button type="button" class="btn-ghost" data-edit-id="${escapeHtml(g.id)}">Update</button>
+        <button type="button" class="btn-ghost btn-danger" data-delete-id="${escapeHtml(g.id)}">Delete</button>
         <a class="btn-primary" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>
       </div>
     `;
@@ -610,9 +637,40 @@ async function loadWriteupsList() {
       e.target.textContent = "Copied";
       setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
     });
+    row.querySelector("[data-copy-gist]").addEventListener("click", async (e) => {
+      await navigator.clipboard.writeText(safeGistUrl);
+      e.target.textContent = "Copied";
+      setTimeout(() => { e.target.textContent = "Copy gist"; }, 1500);
+    });
     row.querySelector("[data-edit-id]").addEventListener("click", () => {
       updateGistIdInput.value = g.id;
+      syncUpdateBanner(g.description || g.title || "");
       setView("upload");
+    });
+    row.querySelector("[data-delete-id]").addEventListener("click", async (e) => {
+      const title = g.description || g.title || g.id;
+      if (!confirm(`Delete unlisted writeup "${title}" from GitHub Gist?`)) return;
+      const btn = e.target;
+      btn.disabled = true;
+      btn.textContent = "Deleting...";
+      try {
+        if (state.auth.isServerHost) {
+          const delRes = await fetch(`./api/gists/${encodeURIComponent(g.id)}`, { method: "DELETE" });
+          const data = await delRes.json();
+          if (!delRes.ok) throw new Error(data.error || "Delete failed");
+        } else if (state.staticToken) {
+          await deleteGist({ token: state.staticToken, gistId: g.id });
+        } else {
+          throw new Error("Sign in with GitHub first.");
+        }
+        state.history = state.history.filter((h) => h.id !== g.id);
+        localStorage.setItem("mp_gist_history", JSON.stringify(state.history));
+        await loadWriteupsList();
+      } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
+        btn.textContent = "Delete";
+      }
     });
     gistsList.appendChild(row);
   });
@@ -847,13 +905,15 @@ async function init() {
       gistxyLink.href = res.gistxyUrl;
       gistxyLink.textContent = res.gistxyUrl;
       gistRawLink.href = res.gistUrl;
+      gistRawLink.textContent = res.gistUrl;
       updateGistIdInput.value = res.id;
+      syncUpdateBanner(desc);
       saveHistory({ id: res.id, description: desc, gistUrl: res.gistUrl, gistxyUrl: res.gistxyUrl, updatedAt: new Date().toISOString() });
     } catch (err) {
       if (err.message !== "Sign in with GitHub first.") alert(err.message);
     } finally {
       publishBtn.disabled = false;
-      publishBtn.textContent = "Publish";
+      syncUpdateBanner();
     }
   });
 
@@ -861,13 +921,30 @@ async function init() {
     if (!gistxyLink.textContent) return;
     await navigator.clipboard.writeText(gistxyLink.textContent);
     copyGistxyBtn.textContent = "Copied";
-    setTimeout(() => { copyGistxyBtn.textContent = "Copy link"; }, 1600);
+    setTimeout(() => { copyGistxyBtn.textContent = "Copy"; }, 1600);
+  });
+
+  copyGistRawBtn.addEventListener("click", async () => {
+    if (!gistRawLink.textContent) return;
+    await navigator.clipboard.writeText(gistRawLink.textContent);
+    copyGistRawBtn.textContent = "Copied";
+    setTimeout(() => { copyGistRawBtn.textContent = "Copy"; }, 1600);
+  });
+
+  updateGistIdInput.addEventListener("input", () => syncUpdateBanner());
+  clearUpdateBtn.addEventListener("click", () => {
+    updateGistIdInput.value = "";
+    syncUpdateBanner();
   });
 
   refreshGistsBtn.addEventListener("click", loadWriteupsList);
 
-  const initialHash = window.location.hash.replace(/^#/, "");
-  setView(initialHash || "home", false);
+  window.addEventListener("popstate", () => {
+    setView(viewFromPath(window.location.pathname), false);
+  });
+
+  const initialView = viewFromPath(window.location.pathname);
+  setView(initialView, false);
 }
 
 init();

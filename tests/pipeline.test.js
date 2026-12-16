@@ -237,6 +237,11 @@ test("CLI preview and Studio server work end-to-end", async () => {
   const badViewRes = await fetch(`http://127.0.0.1:${port}/v/not-a-gist-id`);
   assert.equal(badViewRes.status, 400);
 
+  const unauthDelRes = await fetch(`http://127.0.0.1:${port}/api/gists/0123456789abcdef0123456789abcdef`, {
+    method: "DELETE"
+  });
+  assert.equal(unauthDelRes.status, 401);
+
   const pageRes = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(pageRes.status, 200);
   assert.equal(pageRes.headers.get("x-frame-options"), "DENY");
@@ -244,6 +249,11 @@ test("CLI preview and Studio server work end-to-end", async () => {
   const pageText = await pageRes.text();
   assert.match(pageText, /H3ap Press/);
   assert.match(pageText, /Sign in with GitHub/);
+
+  const uploadRes = await fetch(`http://127.0.0.1:${port}/upload`);
+  assert.equal(uploadRes.status, 200);
+  const writeupsRes = await fetch(`http://127.0.0.1:${port}/writeups`);
+  assert.equal(writeupsRes.status, 200);
 
   server.close();
   await fs.rm(tmpDir, { recursive: true, force: true });

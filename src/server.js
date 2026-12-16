@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
+import { deleteGist, fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
 import { buildRuntimeJs } from "../public/lib/renderer.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -197,8 +197,8 @@ export function createStudioServer() {
     const reqUrl = new URL(req.url || "/", getBaseUrl(req));
     const urlPath = reqUrl.pathname;
 
-    if (req.method === "POST" && urlPath.startsWith("/api/") && !isOriginAllowed(req)) {
-      return sendJson(res, 403, { error: "Cross-origin POST rejected." });
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method) && urlPath.startsWith("/api/") && !isOriginAllowed(req)) {
+      return sendJson(res, 403, { error: "Cross-origin request rejected." });
     }
 
     // 1. Auth status & available login methods
@@ -264,7 +264,7 @@ export function createStudioServer() {
         const sid = crypto.randomUUID();
         sessions.set(sid, { token: tokenData.access_token, user, expiresAt: Date.now() + SESSION_TTL_MS });
         res.writeHead(302, {
-          Location: "/#writeups",
+          Location: "/writeups",
           "Cache-Control": "no-store",
           ...BASE_SECURITY_HEADERS,
           "Set-Cookie": createSessionCookieHeader(sid, req)
@@ -393,6 +393,21 @@ export function createStudioServer() {
       }
     }
 
+    // 5b. Delete a Gist belonging strictly to the signed-in user
+    if (urlPath.startsWith("/api/gists/") && req.method === "DELETE") {
+      const sess = getSession(req);
+      if (!sess?.token) {
+        return sendJson(res, 401, { error: "Please sign in with GitHub first." });
+      }
+      const gistId = urlPath.slice("/api/gists/".length).replace(/\/+$/, "");
+      try {
+        const result = await deleteGist({ token: sess.token, gistId });
+        return sendJson(res, 200, result);
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message || "Delete failed" });
+      }
+    }
+
     // 6. Publish unlisted Gist using HttpOnly session token or server .env token
     if (urlPath === "/api/publish" && req.method === "POST") {
       try {
@@ -477,8 +492,9 @@ export function createStudioServer() {
       }
     }
 
-    // 8. Static Studio files
-    const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+    // 8. Static Studio files & clean SPA routes
+    const spaRoutes = new Set(["/", "/upload", "/writeups"]);
+    const relPath = spaRoutes.has(urlPath) ? "index.html" : urlPath.replace(/^\/+/, "");
     const safeTarget = path.resolve(PUBLIC_DIR, relPath);
     if (!safeTarget.startsWith(PUBLIC_DIR)) {
       res.writeHead(403);

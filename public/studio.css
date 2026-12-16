@@ -199,6 +199,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 }
 
 .btn-ghost:disabled { opacity: 0.38; cursor: not-allowed; }
+.btn-danger:hover:not(:disabled) { color: var(--red-hot); background: rgba(225, 29, 46, 0.14); }
 
 .btn-login {
   padding: 0.5rem 0.98rem;
@@ -381,38 +382,60 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 }
 
 .publish-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   margin-bottom: 1.25rem;
-  padding: 0.85rem 1rem;
+  padding: 0.95rem 1.1rem;
   background: rgba(225, 29, 46, 0.08);
   border-left: 2px solid var(--red);
   border-radius: 3px;
   animation: viewReveal 0.3s var(--ease) both;
 }
 
-.banner-tag {
-  display: block;
+.banner-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.banner-row {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-left: 2px solid var(--red);
+  border-radius: 3px;
+  animation: viewReveal 0.25s var(--ease) both;
+}
+
+.update-target-text {
   font-family: var(--font-mono);
-  font-size: 0.7rem;
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.banner-tag {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
   color: var(--red-hot);
-  margin-bottom: 0.15rem;
 }
 
 .publish-banner a {
   font-family: var(--font-mono);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   color: #ffffff;
+  word-break: break-all;
   text-decoration: underline;
   text-decoration-color: rgba(255, 255, 255, 0.3);
-}
-
-.banner-actions {
-  display: flex;
-  gap: 0.5rem;
 }
 
 .dropzone {

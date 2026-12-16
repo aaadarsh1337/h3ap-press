@@ -102,3 +102,29 @@ export async function publishUnlistedGist({
     files: Object.keys(data.files || {})
   };
 }
+
+/**
+ * Permanently delete a Gist owned by the authenticated user.
+ */
+export async function deleteGist({ token, gistId, fetchImpl = globalThis.fetch }) {
+  if (!token || !String(token).trim()) {
+    throw new Error("Missing GitHub token.");
+  }
+  const cleanId = String(gistId || "").trim().replace(/^.*\/([a-f0-9]+)$/i, "$1");
+  if (!/^[a-f0-9]{16,64}$/i.test(cleanId)) {
+    throw new Error("Invalid Gist ID.");
+  }
+  const res = await fetchImpl(`https://api.github.com/gists/${encodeURIComponent(cleanId)}`, {
+    method: "DELETE",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${String(token).trim()}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    }
+  });
+  if (!res.ok) {
+    const errBody = await res.text();
+    throw new Error(`GitHub Gist delete error (${res.status}): ${errBody}`);
+  }
+  return { deleted: true, id: cleanId };
+}
