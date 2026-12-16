@@ -906,7 +906,7 @@ function initFolioScript() {
   const folio = JSON.parse(dataEl.textContent || "{}");
   const reels = folio.reels || [];
   const platesEl = document.getElementById("platesData");
-  const plates = platesEl ? JSON.parse(platesEl.textContent || "{}") : (window.MIDNIGHT_PLATES || {});
+  const plates = platesEl ? JSON.parse(platesEl.textContent || "{}") : (window.H3AP_PLATES || {});
 
   const reelList = document.getElementById("reelList");
   const authorFilters = document.getElementById("authorFilters");
@@ -1125,7 +1125,7 @@ export function renderWriteupBundle({
     }
   }
   const hasUsedPlates = Object.keys(usedPlates).length > 0;
-  const platesJsContent = `window.MIDNIGHT_PLATES = ${JSON.stringify(usedPlates)};\n`;
+  const platesJsContent = `window.H3AP_PLATES = ${JSON.stringify(usedPlates)};\n`;
 
   const stylesCss = buildStylesCss();
   const appJs = buildRuntimeJs({ isFolio });
