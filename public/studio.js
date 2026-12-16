@@ -1,5 +1,5 @@
 import { Marked } from "./vendor/marked.esm.js";
-import { parseWriteupWithDeps } from "./lib/parser-core.js";
+import { parseWriteupWithDeps, escapeHtml } from "./lib/parser-core.js";
 import { AUTHOR_INK_PALETTE, deriveInitialSeal, resolveAuthor } from "./lib/authors.js";
 import { renderWriteupBundle } from "./lib/renderer.js";
 import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "./lib/gist.js";
@@ -127,6 +127,9 @@ const authUserSummary = document.getElementById("authUserSummary");
 const logoutBtn = document.getElementById("logoutBtn");
 const oauthSection = document.getElementById("oauthSection");
 const deviceSection = document.getElementById("deviceSection");
+const oauthSetupNotice = document.getElementById("oauthSetupNotice");
+const oauthCallbackPreview = document.getElementById("oauthCallbackPreview");
+const tokenFallbackDetails = document.getElementById("tokenFallbackDetails");
 const startDeviceFlowBtn = document.getElementById("startDeviceFlowBtn");
 const deviceCodeBox = document.getElementById("deviceCodeBox");
 const deviceUserCode = document.getElementById("deviceUserCode");
@@ -368,8 +371,8 @@ function renderQueue() {
     card.style.setProperty("--q-accent", author.accent);
     card.innerHTML = `
       <div>
-        <div class="q-title">${String(idx + 1).padStart(2, "0")} · ${entry.parsed.meta.title}</div>
-        <div class="q-sub">${author.seal} ${author.name}</div>
+        <div class="q-title">${String(idx + 1).padStart(2, "0")} · ${escapeHtml(entry.parsed.meta.title)}</div>
+        <div class="q-sub">${escapeHtml(author.seal)} ${escapeHtml(author.name)}</div>
       </div>
       <div class="q-actions">
         <button type="button" class="q-icon-btn" data-move="-1">↑</button>
@@ -599,15 +602,16 @@ async function loadWriteupsList() {
     const row = document.createElement("div");
     row.className = "writeup-row";
     const dateStr = g.updatedAt ? g.updatedAt.slice(0, 10) : "Unlisted";
+    const safeUrl = /^https?:\/\//i.test(String(g.gistxyUrl || "")) ? g.gistxyUrl : "#";
     row.innerHTML = `
       <div>
-        <div class="w-title">${g.description || g.title || "Untitled Writeup"}</div>
-        <div class="w-meta">${dateStr} · Unlisted</div>
+        <div class="w-title">${escapeHtml(g.description || g.title || "Untitled Writeup")}</div>
+        <div class="w-meta">${escapeHtml(dateStr)} · Unlisted</div>
       </div>
       <div class="w-actions">
-        <button type="button" class="btn-ghost" data-copy-url="${g.gistxyUrl}">Copy link</button>
-        <button type="button" class="btn-ghost" data-edit-id="${g.id}">Update</button>
-        <a class="btn-primary" href="${g.gistxyUrl}" target="_blank" rel="noopener noreferrer">Open ↗</a>
+        <button type="button" class="btn-ghost" data-copy-url="${escapeHtml(safeUrl)}">Copy link</button>
+        <button type="button" class="btn-ghost" data-edit-id="${escapeHtml(g.id)}">Update</button>
+        <a class="btn-primary" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>
       </div>
     `;
     row.querySelector("[data-copy-url]").addEventListener("click", async (e) => {
@@ -635,8 +639,17 @@ function setupAuthDialog() {
     } else {
       authSignedInBox.style.display = "none";
       authSignedOutBox.style.display = "";
-      oauthSection.style.display = state.auth.authMethods?.oauth ? "" : "none";
-      deviceSection.style.display = state.auth.authMethods?.deviceFlow ? "" : "none";
+      const hasOAuth = Boolean(state.auth.authMethods?.oauth);
+      const hasDevice = Boolean(state.auth.authMethods?.deviceFlow && !hasOAuth);
+      oauthSection.style.display = hasOAuth ? "" : "none";
+      deviceSection.style.display = hasDevice ? "" : "none";
+      oauthSetupNotice.style.display = !hasOAuth && !hasDevice && state.auth.isServerHost ? "" : "none";
+      if (oauthCallbackPreview) {
+        oauthCallbackPreview.textContent = `${window.location.origin}/auth/github/callback`;
+      }
+      if (tokenFallbackDetails) {
+        tokenFallbackDetails.open = !hasOAuth && !hasDevice && !state.auth.isServerHost;
+      }
       deviceCodeBox.style.display = "none";
     }
     authDialog.showModal();
@@ -812,7 +825,7 @@ async function init() {
     const desc =
       enriched.length > 1
         ? `${folioTitleInput.value.trim() || "H3ap Folio"} (${enriched.length} writeups)`
-        : `${enriched[0].title} — ${enriched[0].author.name}`;
+        : `${enriched[0].title} · ${enriched[0].author.name}`;
     const gistId = updateGistIdInput.value.trim() || null;
 
     publishBtn.disabled = true;

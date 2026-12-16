@@ -53,6 +53,18 @@ const x = 42;
   assert.doesNotMatch(parsed.html, /<h1\b/);
 });
 
+test("parseWriteup escapes raw HTML and blocks javascript: links", () => {
+  const xssMd = `
+<script>alert(1)</script>
+
+[bad](javascript:alert(1)) and [ok](https://example.com)
+`;
+  const parsed = parseWriteup(xssMd);
+  assert.doesNotMatch(parsed.html, /<script>/i);
+  assert.doesNotMatch(parsed.html, /javascript:/i);
+  assert.match(parsed.html, /rel="noopener noreferrer"/);
+});
+
 test("resolveAuthor differentiates roster authors and unknown writers deterministically", async () => {
   const defaultRoster = await loadTeamRoster();
   assert.ok(Array.isArray(defaultRoster));
@@ -205,8 +217,17 @@ test("CLI preview and Studio server work end-to-end", async () => {
 
   const statusRes = await fetch(`http://127.0.0.1:${port}/api/auth/me`);
   assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.headers.get("cache-control"), "no-store");
+  assert.equal(statusRes.headers.get("x-content-type-options"), "nosniff");
   const authInfo = await statusRes.json();
   assert.equal(authInfo.authenticated, false);
+
+  const csrfRes = await fetch(`http://127.0.0.1:${port}/api/publish`, {
+    method: "POST",
+    headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(csrfRes.status, 403);
 
   const gistsRes = await fetch(`http://127.0.0.1:${port}/api/gists`);
   assert.equal(gistsRes.status, 200);
@@ -215,6 +236,8 @@ test("CLI preview and Studio server work end-to-end", async () => {
 
   const pageRes = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(pageRes.status, 200);
+  assert.equal(pageRes.headers.get("x-frame-options"), "DENY");
+  assert.ok(pageRes.headers.get("content-security-policy"));
   const pageText = await pageRes.text();
   assert.match(pageText, /H3ap Press/);
   assert.match(pageText, /Sign in with GitHub/);

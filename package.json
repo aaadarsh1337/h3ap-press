@@ -1,12 +1,13 @@
 {
   "name": "h3ap-press",
   "version": "1.0.0",
-  "description": "H3ap Press — Render Markdown writeups in a minimalist pitch-black & crimson edition and publish as unlisted GitHub Gists for GistXY.",
+  "description": "H3ap Press: Render Markdown writeups in a minimalist pitch-black & crimson edition and publish as unlisted GitHub Gists for GistXY.",
   "type": "module",
   "bin": {
     "writeup": "./bin/writeup.js"
   },
   "scripts": {
+    "start": "node src/server.js",
     "studio": "node src/server.js",
     "writeup": "node bin/writeup.js",
     "test": "node --test tests/*.test.js"

@@ -218,6 +218,28 @@ export function parseWriteupWithDeps(rawMarkdown, { Marked, hljs = null }, optio
 </figure>\n`;
       },
 
+      html({ raw, text }) {
+        return escapeHtml(raw ?? text ?? "");
+      },
+
+      link({ href, title: linkTitle, tokens }) {
+        const rawHref = String(href || "").trim();
+        const isSafe =
+          /^https?:\/\//i.test(rawHref) ||
+          /^mailto:/i.test(rawHref) ||
+          rawHref.startsWith("#") ||
+          rawHref.startsWith("/") ||
+          rawHref.startsWith("./") ||
+          rawHref.startsWith("../");
+        const safeHref = isSafe ? rawHref : "#";
+        const label = this.parser.parseInline(tokens);
+        const titleAttr = linkTitle ? ` title="${escapeHtml(linkTitle)}"` : "";
+        const externalAttrs = /^https?:\/\//i.test(safeHref)
+          ? ' target="_blank" rel="noopener noreferrer"'
+          : "";
+        return `<a href="${escapeHtml(safeHref)}"${titleAttr}${externalAttrs}>${label}</a>`;
+      },
+
       table(token) {
         const headerCells = token.header
           .map((cell, i) => {

@@ -3,7 +3,7 @@ import { resolveAuthor } from "./authors.js";
 
 function buildStylesCss() {
   return `/* ==========================================================================
-   H3AP PRESS — Minimalist Pitch-Black & Crimson Reader
+   H3AP PRESS · Minimalist Pitch-Black & Crimson Reader
    ========================================================================== */
 
 :root {
@@ -98,12 +98,23 @@ button {
 }
 
 .splice-flash.is-splicing {
-  animation: filmSplice 0.18s ease-out;
+  animation: filmSplice 0.34s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes filmSplice {
-  0% { opacity: 0.22; background-color: var(--red); }
+  0% { opacity: 0.14; background-color: var(--red); }
   100% { opacity: 0; }
+}
+
+.writeup-hero,
+.writeup-article {
+  transition: opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1), transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+body.is-switching .writeup-hero,
+body.is-switching .writeup-article {
+  opacity: 0.45;
+  transform: translateY(4px);
 }
 
 /* ==========================================================================
@@ -185,6 +196,7 @@ button {
   object-fit: cover;
   opacity: 0.9;
   display: block;
+  transition: opacity 0.45s ease, transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hero-fade {
@@ -744,22 +756,42 @@ button {
   position: fixed;
   inset: 0;
   z-index: 120;
-  display: none;
+  display: grid;
   place-items: center;
   padding: 2rem;
-  background: rgba(0, 0, 0, 0.94);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.92);
+  backdrop-filter: blur(10px);
   cursor: zoom-out;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1), visibility 0.24s ease;
 }
 
 .img-lightbox.is-open {
-  display: grid;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .img-lightbox img {
   max-width: min(94vw, 1280px);
   max-height: 86vh;
   border-radius: 3px;
+  transform: scale(0.96);
+  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.img-lightbox.is-open img {
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .img-lightbox-cap {
@@ -802,8 +834,8 @@ button {
 `;
 }
 
-function buildRuntimeJs({ isFolio }) {
-  return `/* H3AP PRESS — Minimalist Reader Runtime */
+export function buildRuntimeJs({ isFolio }) {
+  return `/* H3AP PRESS · Minimalist Reader Runtime */
 (function () {
   const scrollProgress = document.getElementById("scrollProgress");
   const lightbox = document.getElementById("imgLightbox");
@@ -873,7 +905,8 @@ function initFolioScript() {
   if (!dataEl) return;
   const folio = JSON.parse(dataEl.textContent || "{}");
   const reels = folio.reels || [];
-  const plates = window.MIDNIGHT_PLATES || {};
+  const platesEl = document.getElementById("platesData");
+  const plates = platesEl ? JSON.parse(platesEl.textContent || "{}") : (window.MIDNIGHT_PLATES || {});
 
   const reelList = document.getElementById("reelList");
   const authorFilters = document.getElementById("authorFilters");
@@ -923,10 +956,14 @@ function initFolioScript() {
     if (!reel) return;
     activeSlug = reel.slug;
 
-    if (triggerSplice && spliceFlash) {
-      spliceFlash.classList.remove("is-splicing");
-      void spliceFlash.offsetWidth;
-      spliceFlash.classList.add("is-splicing");
+    if (triggerSplice) {
+      document.body.classList.add("is-switching");
+      setTimeout(() => document.body.classList.remove("is-switching"), 240);
+      if (spliceFlash) {
+        spliceFlash.classList.remove("is-splicing");
+        void spliceFlash.offsetWidth;
+        spliceFlash.classList.add("is-splicing");
+      }
     }
 
     document.documentElement.style.setProperty("--author-accent", reel.author.accent || "#e11d2e");
@@ -965,7 +1002,7 @@ function initFolioScript() {
 
     if (articleBody) articleBody.innerHTML = reel.html;
     renderToc(reel.headings || []);
-    document.title = reel.title + " — " + reel.author.name;
+    document.title = reel.title + " · " + reel.author.name;
 
     if (reelList) {
       reelList.querySelectorAll(".reel-item").forEach((btn) => {
@@ -1139,7 +1176,7 @@ export function renderWriteupBundle({
     : `<link rel="stylesheet" href="styles.css" />`;
 
   const bodyScripts = inlineAll
-    ? `${hasUsedPlates && isFolio ? `<script>\n${platesJsContent}</script>` : ""}
+    ? `${hasUsedPlates && isFolio ? `<script id="platesData" type="application/json">${JSON.stringify(usedPlates).replace(/</g, "\\u003c")}</script>` : ""}
   ${folioDataScript}
   <script>\n${appJs}\n</script>`
     : `${hasUsedPlates && isFolio ? `<script src="plates-data.js"></script>\n  ` : ""}${folioDataScript}
@@ -1150,7 +1187,7 @@ export function renderWriteupBundle({
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${escapeHtml(active.title)} — ${escapeHtml(active.author.name)}</title>
+  <title>${escapeHtml(active.title)} · ${escapeHtml(active.author.name)}</title>
   <link rel="icon" type="image/svg+xml" href="${buildFaviconDataUri(active.author.seal, active.author.accent)}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

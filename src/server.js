@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
+import { buildRuntimeJs } from "../public/lib/renderer.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -20,9 +21,44 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml"
 };
 
-const sessions = new Map(); // sid -> { token, user, createdAt }
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const sessions = new Map(); // sid -> { token, user, expiresAt }
 const oauthStates = new Map(); // state -> expiresAt
 let runtimeSessionSecret = crypto.randomBytes(32).toString("hex");
+
+const BASE_SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer"
+};
+
+const RUNTIME_SCRIPT_HASHES = [false, true].map((isFolio) => {
+  const digest = crypto.createHash("sha256").update(buildRuntimeJs({ isFolio })).digest("base64");
+  return `'sha256-${digest}'`;
+});
+
+const STUDIO_CSP = [
+  "default-src 'self'",
+  `script-src 'self' https://cdn.jsdelivr.net ${RUNTIME_SCRIPT_HASHES.join(" ")}`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://api.github.com https://cdn.jsdelivr.net",
+  "frame-src 'self' blob:",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'"
+].join("; ");
+
+function purgeExpiredEntries() {
+  const now = Date.now();
+  for (const [k, exp] of oauthStates.entries()) {
+    if (now > exp) oauthStates.delete(k);
+  }
+  for (const [sid, sess] of sessions.entries()) {
+    if (now > sess.expiresAt) sessions.delete(sid);
+  }
+}
 
 function getSessionSecret() {
   return process.env.SESSION_SECRET || runtimeSessionSecret;
@@ -57,14 +93,21 @@ function parseCookies(req) {
 }
 
 function getSession(req) {
+  purgeExpiredEntries();
   const cookies = parseCookies(req);
   const sid = verifySignedValue(cookies.mp_sid);
   if (!sid) return null;
-  return sessions.get(sid) || null;
+  const sess = sessions.get(sid);
+  if (!sess || Date.now() > sess.expiresAt) {
+    sessions.delete(sid);
+    return null;
+  }
+  return sess;
 }
 
 function createSessionCookieHeader(sid, req) {
-  const isHttps = req.headers["x-forwarded-proto"] === "https";
+  const publicUrl = process.env.PUBLIC_URL || "";
+  const isHttps = publicUrl.startsWith("https://") || req.headers["x-forwarded-proto"] === "https";
   const parts = [
     `mp_sid=${encodeURIComponent(signValue(sid))}`,
     "Path=/",
@@ -81,7 +124,12 @@ function clearSessionCookieHeader() {
 }
 
 function sendJson(res, status, data, extraHeaders = {}) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...extraHeaders });
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...BASE_SECURITY_HEADERS,
+    ...extraHeaders
+  });
   res.end(JSON.stringify(data));
 }
 
@@ -128,15 +176,30 @@ function readJsonBody(req, limitBytes = 15 * 1024 * 1024) {
 }
 
 function getBaseUrl(req) {
-  const proto = req.headers["x-forwarded-proto"] || "http";
-  const host = req.headers.host || "127.0.0.1:4178";
-  return `${proto}://${host}`;
+  if (process.env.PUBLIC_URL) {
+    return process.env.PUBLIC_URL.replace(/\/+$/, "");
+  }
+  const rawProto = req.headers["x-forwarded-proto"];
+  const proto = rawProto === "https" ? "https" : "http";
+  const rawHost = String(req.headers.host || "").trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "127.0.0.1:4178";
+  return `${proto}://${safeHost}`;
+}
+
+function isOriginAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  return origin === getBaseUrl(req);
 }
 
 export function createStudioServer() {
   return http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", getBaseUrl(req));
     const urlPath = reqUrl.pathname;
+
+    if (req.method === "POST" && urlPath.startsWith("/api/") && !isOriginAllowed(req)) {
+      return sendJson(res, 403, { error: "Cross-origin POST rejected." });
+    }
 
     // 1. Auth status & available login methods
     if ((urlPath === "/api/status" || urlPath === "/api/auth/me") && req.method === "GET") {
@@ -199,9 +262,11 @@ export function createStudioServer() {
         }
         const user = await fetchGithubUser(tokenData.access_token);
         const sid = crypto.randomUUID();
-        sessions.set(sid, { token: tokenData.access_token, user, createdAt: Date.now() });
+        sessions.set(sid, { token: tokenData.access_token, user, expiresAt: Date.now() + SESSION_TTL_MS });
         res.writeHead(302, {
           Location: "/#writeups",
+          "Cache-Control": "no-store",
+          ...BASE_SECURITY_HEADERS,
           "Set-Cookie": createSessionCookieHeader(sid, req)
         });
         res.end();
@@ -251,7 +316,7 @@ export function createStudioServer() {
         if (data.access_token) {
           const user = await fetchGithubUser(data.access_token);
           const sid = crypto.randomUUID();
-          sessions.set(sid, { token: data.access_token, user, createdAt: Date.now() });
+          sessions.set(sid, { token: data.access_token, user, expiresAt: Date.now() + SESSION_TTL_MS });
           return sendJson(
             res,
             200,
@@ -273,7 +338,7 @@ export function createStudioServer() {
         if (!token) return sendJson(res, 400, { error: "Token is required." });
         const user = await fetchGithubUser(token);
         const sid = crypto.randomUUID();
-        sessions.set(sid, { token, user, createdAt: Date.now() });
+        sessions.set(sid, { token, user, expiresAt: Date.now() + SESSION_TTL_MS });
         return sendJson(
           res,
           200,
@@ -361,10 +426,17 @@ export function createStudioServer() {
     try {
       const data = await fs.readFile(safeTarget);
       const ext = path.extname(safeTarget).toLowerCase();
-      res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+      const headers = {
+        "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+        ...BASE_SECURITY_HEADERS
+      };
+      if (ext === ".html") {
+        headers["Content-Security-Policy"] = STUDIO_CSP;
+      }
+      res.writeHead(200, headers);
       res.end(data);
     } catch {
-      res.writeHead(404);
+      res.writeHead(404, BASE_SECURITY_HEADERS);
       res.end("Not found");
     }
   });
@@ -374,8 +446,9 @@ const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURL
 if (isDirectRun) {
   await loadDotEnv();
   const port = Number(process.env.PORT || 4178);
+  const host = process.env.HOST || "0.0.0.0";
   const server = createStudioServer();
-  server.listen(port, "127.0.0.1", () => {
-    console.log(`H3ap Press running at http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`H3ap Press running at http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`);
   });
 }

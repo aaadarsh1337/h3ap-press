@@ -14,7 +14,7 @@ npm run studio
 
 Published writeups live on GitHub Gist (unlisted) and render on GistXY. The H3ap Press web app supports two hosting modes:
 
-1. **Node Host (`src/server.js`) — Persistent GitHub Login**:
+1. **Node Host (`src/server.js`): Persistent GitHub Login**
    - Host on Railway, Render, Fly.io, or an internal server (`node src/server.js`).
    - Set `GITHUB_CLIENT_ID` (+ `GITHUB_CLIENT_SECRET` for OAuth Web Flow, or enable Device Flow) in `.env` (see [.env.example](.env.example)).
    - Sessions use signed `HttpOnly` cookies so refreshes stay logged in and tokens never touch browser JS.

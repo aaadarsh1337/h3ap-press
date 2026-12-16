@@ -25,7 +25,7 @@ async function loadDotEnv(cwd = process.cwd()) {
 }
 
 function printUsage() {
-  console.log(`H3ap Press CLI — Render .md writeups and publish unlisted GistXY folios
+  console.log(`H3ap Press CLI: Render .md writeups and publish unlisted GistXY folios
 
 Usage:
   writeup preview <file1.md> [file2.md ...] [options]
@@ -166,7 +166,7 @@ async function main() {
     const defaultDesc =
       bundle.enriched.length > 1
         ? `${values.title || "H3ap Folio"} (${bundle.enriched.length} writeups)`
-        : `${first.title} — ${first.author.name}`;
+        : `${first.title} · ${first.author.name}`;
 
     const result = await publishUnlistedGist({
       token,

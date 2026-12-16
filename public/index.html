@@ -72,7 +72,7 @@
       <div class="pillar">
         <span class="pillar-num">03</span>
         <h3>Unlisted by Default</h3>
-        <p>Every writeup stays unlisted—only people with the link can open it.</p>
+        <p>Every writeup stays unlisted. Only people with the link can open it.</p>
       </div>
     </div>
   </section>
@@ -169,7 +169,7 @@
             <span id="previewMetaLabel">Preview</span>
             <span class="preview-warn" id="previewWarnings"></span>
           </div>
-          <iframe id="previewFrame" title="Writeup Preview"></iframe>
+          <iframe id="previewFrame" title="Writeup Preview" sandbox="allow-scripts"></iframe>
         </div>
       </div>
     </div>
@@ -215,12 +215,12 @@
       </div>
 
       <div id="authSignedOutBox">
-        <div id="oauthSection" style="display:none; margin-bottom:1rem;">
+        <div id="oauthSection" style="display:none; margin-bottom:0.85rem;">
           <a href="/auth/github" class="btn-primary btn-block">Continue with GitHub</a>
         </div>
 
-        <div id="deviceSection" style="display:none; margin-bottom:1rem;">
-          <button type="button" class="btn-primary btn-block" id="startDeviceFlowBtn">Continue with GitHub Code</button>
+        <div id="deviceSection" style="display:none; margin-bottom:0.85rem;">
+          <button type="button" class="btn-primary btn-block" id="startDeviceFlowBtn">Continue with GitHub</button>
           <div id="deviceCodeBox" class="device-box" style="display:none;">
             <div>Enter code at <a href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">github.com/login/device</a></div>
             <div class="device-code" id="deviceUserCode"></div>
@@ -228,15 +228,26 @@
           </div>
         </div>
 
-        <form id="tokenLoginForm">
-          <div class="field-row">
-            <label for="githubTokenInput">Access token (<code>gist</code> scope)</label>
-            <input id="githubTokenInput" type="password" placeholder="ghp_... or github_pat_..." required autocomplete="off" />
-          </div>
-          <div class="dialog-actions">
-            <button type="submit" class="btn-primary">Sign in</button>
-          </div>
-        </form>
+        <div id="oauthSetupNotice" class="setup-box" style="display:none;">
+          <div class="setup-title">GitHub OAuth is not configured yet</div>
+          <p class="hint-text">
+            Create a GitHub OAuth App with callback <code id="oauthCallbackPreview"></code> and add
+            <code>GITHUB_CLIENT_ID</code> + <code>GITHUB_CLIENT_SECRET</code> to <code>.env</code>, then restart the server.
+          </p>
+        </div>
+
+        <details class="more-details" id="tokenFallbackDetails">
+          <summary>Or sign in with an access token</summary>
+          <form id="tokenLoginForm" style="margin-top:0.75rem;">
+            <div class="field-row">
+              <label for="githubTokenInput">Access token (<code>gist</code> scope)</label>
+              <input id="githubTokenInput" type="password" placeholder="ghp_... or github_pat_..." required autocomplete="off" />
+            </div>
+            <div class="dialog-actions">
+              <button type="submit" class="btn-primary">Sign in</button>
+            </div>
+          </form>
+        </details>
       </div>
     </div>
   </dialog>
