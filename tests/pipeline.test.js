@@ -146,10 +146,10 @@ test("renderWriteupBundle produces readable single writeup and multi-author Reel
   assert.match(folio.files["index.html"], /Bob Park/);
 });
 
-test("publishUnlistedGist enforces public:false, supports updates, and formats GistXY URL", async () => {
+test("publishUnlistedGist enforces public:false, supports updates, and formats GistHost URL", async () => {
   assert.equal(
     toGistxyUrl("https://gist.github.com/octocat/12345abc"),
-    "https://gist.gistxy.com/octocat/12345abc"
+    "https://gisthost.github.io/?12345abc"
   );
 
   let capturedRequest = null;
@@ -176,7 +176,7 @@ test("publishUnlistedGist enforces public:false, supports updates, and formats G
 
   assert.equal(capturedRequest.method, "POST");
   assert.equal(capturedRequest.body.public, false);
-  assert.equal(created.gistxyUrl, "https://gist.gistxy.com/teamuser/abc123def");
+  assert.equal(created.gistxyUrl, "https://gisthost.github.io/?abc123def");
 
   await publishUnlistedGist({
     token: "ghp_test",
@@ -233,6 +233,9 @@ test("CLI preview and Studio server work end-to-end", async () => {
   assert.equal(gistsRes.status, 200);
   const gistsData = await gistsRes.json();
   assert.deepEqual(gistsData.gists, []);
+
+  const badViewRes = await fetch(`http://127.0.0.1:${port}/v/not-a-gist-id`);
+  assert.equal(badViewRes.status, 400);
 
   const pageRes = await fetch(`http://127.0.0.1:${port}/`);
   assert.equal(pageRes.status, 200);

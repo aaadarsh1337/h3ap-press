@@ -1,12 +1,18 @@
 /**
- * Convert a standard GitHub Gist URL into a live GistXY micro-site URL.
- * Example: https://gist.github.com/alice/abc123 -> https://gist.gistxy.com/alice/abc123
+ * Convert a standard GitHub Gist URL into a live GistHost viewer URL.
+ * Example: https://gist.github.com/alice/abc123 -> https://gisthost.github.io/?abc123
  */
-export function toGistxyUrl(gistHtmlUrl) {
+export function toGistHostUrl(gistHtmlUrl) {
   const raw = String(gistHtmlUrl || "").trim();
   if (!raw) return "";
-  return raw.replace("https://gist.github.com/", "https://gist.gistxy.com/");
+  const match = raw.match(/\/([a-f0-9]+)(?:[/?#].*)?$/i);
+  if (match) {
+    return `https://gisthost.github.io/?${match[1]}`;
+  }
+  return raw;
 }
+
+export const toGistxyUrl = toGistHostUrl;
 
 /**
  * Fetch the authenticated GitHub user profile for automatic author attribution.

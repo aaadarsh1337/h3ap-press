@@ -327,15 +327,6 @@ function rebuildBundleAndPreview() {
     }
   }
 
-  const gistBundle = renderWriteupBundle({
-    writeups: compiledDocs,
-    platesByKey,
-    roster,
-    fallbackAuthor: state.profile,
-    folioTitle: folioTitleInput.value.trim() || "H3ap Folio",
-    inlineAll: false
-  });
-
   const previewBundle = renderWriteupBundle({
     writeups: compiledDocs,
     platesByKey,
@@ -345,7 +336,7 @@ function rebuildBundleAndPreview() {
     inlineAll: true
   });
 
-  state.lastBundle = { gistBundle, previewBundle };
+  state.lastBundle = { gistBundle: previewBundle, previewBundle };
   publishBtn.disabled = false;
   exportHtmlBtn.disabled = false;
   previewFrame.srcdoc = previewBundle.standaloneHtml;

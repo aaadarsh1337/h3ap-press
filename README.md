@@ -1,6 +1,6 @@
 # H3ap Press
 
-Render `.md` writeups (with inline images) into minimalist pitch-black & crimson HTML pages and publish them as **unlisted (secret) GitHub Gists** viewed via **GistXY** (`https://gist.gistxy.com/<user>/<gist_id>`).
+Render `.md` writeups (with inline images) into minimalist pitch-black & crimson HTML pages and publish them as **unlisted (secret) GitHub Gists** viewed via **GistHost** (`https://gisthost.github.io/?<gist_id>`) or the built-in sandboxed `/v/<gist_id>` viewer.
 
 ## Quick Start
 

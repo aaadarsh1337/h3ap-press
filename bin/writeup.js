@@ -100,7 +100,7 @@ async function compileFiles(mdPaths, values) {
     roster,
     fallbackAuthor,
     folioTitle: values.title || "H3ap Folio",
-    inlineAll: Boolean(values["single-file"])
+    inlineAll: !values.split
   });
 }
 
@@ -130,6 +130,7 @@ async function main() {
       update: { type: "string" },
       out: { type: "string" },
       "single-file": { type: "boolean", default: false },
+      split: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false }
     }
   });
@@ -176,9 +177,9 @@ async function main() {
     });
 
     console.log("\nPublished unlisted Gist:");
-    console.log(`  Gist   : ${result.gistUrl}`);
-    console.log(`  GistXY : ${result.gistxyUrl}`);
-    console.log(`  Files  : ${result.files.join(", ")}`);
+    console.log(`  Gist : ${result.gistUrl}`);
+    console.log(`  Live : ${result.gistxyUrl}`);
+    console.log(`  Files: ${result.files.join(", ")}`);
   }
 }
 

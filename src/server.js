@@ -414,7 +414,70 @@ export function createStudioServer() {
       }
     }
 
-    // 7. Static Studio files
+    // 7. Sandboxed unlisted Gist viewer fallback (/v/<gist_id>)
+    if (urlPath.startsWith("/v/") && req.method === "GET") {
+      const gistId = urlPath.slice(3).replace(/\/+$/, "");
+      if (!/^[a-f0-9]{16,64}$/i.test(gistId)) {
+        return sendJson(res, 400, { error: "Invalid Gist ID." });
+      }
+      try {
+        const ghRes = await fetch(`https://api.github.com/gists/${gistId}`, {
+          headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }
+        });
+        if (!ghRes.ok) {
+          res.writeHead(ghRes.status, BASE_SECURITY_HEADERS);
+          res.end("Writeup not found.");
+          return;
+        }
+        const gist = await ghRes.json();
+        const files = gist.files || {};
+        const readGistFile = async (name) => {
+          const f = files[name];
+          if (!f) return "";
+          if (f.truncated && f.raw_url) {
+            const rawRes = await fetch(f.raw_url);
+            return rawRes.ok ? rawRes.text() : f.content || "";
+          }
+          return f.content || "";
+        };
+
+        let html = await readGistFile("index.html");
+        if (!html) {
+          res.writeHead(404, BASE_SECURITY_HEADERS);
+          res.end("No index.html in this Gist.");
+          return;
+        }
+
+        // Inline sibling assets if this Gist was published as multi-file
+        if (files["styles.css"]) {
+          const css = await readGistFile("styles.css");
+          html = html.replace('<link rel="stylesheet" href="styles.css" />', () => `<style>\n${css}\n</style>`);
+        }
+        if (files["plates-data.js"]) {
+          const platesJs = await readGistFile("plates-data.js");
+          html = html.replace('<script src="plates-data.js"></script>', () => `<script>\n${platesJs}\n</script>`);
+        }
+        if (files["app.js"]) {
+          const appJs = await readGistFile("app.js");
+          html = html.replace('<script src="app.js"></script>', () => `<script>\n${appJs}\n</script>`);
+        }
+
+        res.writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Content-Security-Policy": "sandbox allow-scripts",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer"
+        });
+        res.end(html);
+        return;
+      } catch {
+        res.writeHead(502, BASE_SECURITY_HEADERS);
+        res.end("Failed to load writeup.");
+        return;
+      }
+    }
+
+    // 8. Static Studio files
     const relPath = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
     const safeTarget = path.resolve(PUBLIC_DIR, relPath);
     if (!safeTarget.startsWith(PUBLIC_DIR)) {
