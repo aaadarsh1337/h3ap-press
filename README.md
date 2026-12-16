@@ -18,8 +18,8 @@ Published writeups live on GitHub Gist (unlisted) and render on GistXY. The H3ap
    - Host on Railway, Render, Fly.io, or an internal server (`node src/server.js`).
    - Set `GITHUB_CLIENT_ID` (+ `GITHUB_CLIENT_SECRET` for OAuth Web Flow, or enable Device Flow) in `.env` (see [.env.example](.env.example)).
    - Sessions use signed `HttpOnly` cookies so refreshes stay logged in and tokens never touch browser JS.
-2. **GitHub Pages / Static Host (`public/`)**:
-   - Enable **Settings → Pages → GitHub Actions** using [.github/workflows/deploy-studio.yml](.github/workflows/deploy-studio.yml).
+2. **Static Host (`public/`)**:
+   - Deploy `public/` on any static host (GitHub Pages, Cloudflare Pages, Netlify).
    - Because static hosting has no backend cookie store, tokens stay in `sessionStorage` for the open tab (survives page refreshes, clears when the tab closes).
 
 ## How Author Names Work
