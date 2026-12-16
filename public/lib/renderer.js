@@ -44,8 +44,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 16.5px;
-  line-height: 1.72;
+  font-size: 17.5px;
+  line-height: 1.74;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -157,7 +157,7 @@ body.is-switching .writeup-article {
 }
 
 .brand-name {
-  font-size: 0.82rem;
+  font-size: 0.96rem;
   font-weight: 500;
   letter-spacing: 0.01em;
   color: var(--muted);
@@ -168,7 +168,7 @@ body.is-switching .writeup-article {
 
 .header-author {
   font-family: var(--font-mono);
-  font-size: 0.72rem;
+  font-size: 0.84rem;
   color: var(--muted);
   flex-shrink: 0;
 }
@@ -225,7 +225,7 @@ body.is-switching .writeup-article {
   gap: 0.55rem;
   margin-bottom: 0.85rem;
   font-family: var(--font-mono);
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   color: var(--muted);
 }
 
@@ -259,7 +259,7 @@ body.is-switching .writeup-article {
   margin: 0 0 0.75rem;
   font-family: var(--font-sans);
   font-weight: 700;
-  font-size: clamp(2rem, 4.2vw, 2.85rem);
+  font-size: clamp(2.15rem, 4.4vw, 3.1rem);
   line-height: 1.12;
   letter-spacing: -0.025em;
   color: var(--text-strong);
@@ -268,8 +268,8 @@ body.is-switching .writeup-article {
 .writeup-subtitle {
   margin: 0 0 1.15rem;
   max-width: 58ch;
-  font-size: 1.05rem;
-  line-height: 1.55;
+  font-size: 1.14rem;
+  line-height: 1.56;
   color: var(--muted);
 }
 
@@ -449,8 +449,8 @@ body.is-switching .writeup-article {
 .toc-link {
   display: flex;
   gap: 0.55rem;
-  font-size: 0.78rem;
-  line-height: 1.4;
+  font-size: 0.86rem;
+  line-height: 1.42;
   color: var(--faint);
   text-decoration: none;
   transition: color 0.15s ease;
@@ -458,7 +458,7 @@ body.is-switching .writeup-article {
 
 .toc-link.is-sub {
   padding-left: 1.35rem;
-  font-size: 0.74rem;
+  font-size: 0.8rem;
 }
 
 .toc-link:hover,
@@ -532,7 +532,7 @@ body.is-switching .writeup-article {
   margin: 2.4rem 0 0.85rem;
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: 1.42rem;
+  font-size: 1.56rem;
   line-height: 1.28;
   letter-spacing: -0.015em;
   color: var(--text-strong);
@@ -565,7 +565,7 @@ body.is-switching .writeup-article {
   margin: 1.75rem 0 0.65rem;
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: 1.16rem;
+  font-size: 1.26rem;
   line-height: 1.35;
   color: var(--text-strong);
   scroll-margin-top: 4.5rem;
@@ -641,7 +641,7 @@ body.is-switching .writeup-article {
   padding: 0.75rem 1rem 1rem;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   line-height: 1.64;
   color: var(--text);
 }
