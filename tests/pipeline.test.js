@@ -5,13 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import zlib from "node:zlib";
 
 import { parseWriteup } from "../src/node-parser.js";
 import { resolveAuthor } from "../public/lib/authors.js";
 import { getPlateInfo, loadTeamRoster, resolveInlineImages } from "../src/assets.js";
 import { renderWriteupBundle } from "../public/lib/renderer.js";
 import { publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
-import { createStudioServer } from "../src/server.js";
+import { createStudioServer, decodePublishPayload } from "../src/server.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -273,6 +274,19 @@ test("CLI preview and Studio server work end-to-end", async () => {
   assert.equal(oversizedRes.status, 413);
   const oversizedJson = await oversizedRes.json();
   assert.match(oversizedJson.error, /Payload too large/);
+
+  const samplePayload = {
+    files: { "index.html": "<script>alert(1)</script><h1>Writeup</h1>" },
+    description: "Exploit notes",
+    gistId: null
+  };
+  const gzipped = zlib.gzipSync(Buffer.from(JSON.stringify(samplePayload), "utf8"));
+  const decodedGz = decodePublishPayload({ gzipB64: gzipped.toString("base64") });
+  assert.deepEqual(decodedGz, samplePayload);
+
+  const b64 = Buffer.from(JSON.stringify(samplePayload), "utf8").toString("base64");
+  assert.deepEqual(decodePublishPayload({ payloadB64: b64 }), samplePayload);
+  assert.throws(() => decodePublishPayload({ gzipB64: "not-valid-gzip" }), (err) => err.status === 400);
 
   server.close();
   await fs.rm(tmpDir, { recursive: true, force: true });

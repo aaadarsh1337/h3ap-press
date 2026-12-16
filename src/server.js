@@ -2,6 +2,7 @@ import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { deleteGist, fetchGithubUser, publishUnlistedGist, toGistxyUrl } from "../public/lib/gist.js";
 import { buildRuntimeJs } from "../public/lib/renderer.js";
@@ -197,6 +198,31 @@ function readJsonBody(req, limitBytes = 15 * 1024 * 1024) {
       }
     });
   });
+}
+
+export function decodePublishPayload(body) {
+  if (body && typeof body.gzipB64 === "string") {
+    try {
+      const raw = Buffer.from(body.gzipB64, "base64");
+      const gunzipped = zlib.gunzipSync(raw, { maxOutputLength: 20 * 1024 * 1024 });
+      return JSON.parse(gunzipped.toString("utf8"));
+    } catch {
+      const err = new Error("Invalid or oversized compressed publish payload.");
+      err.status = 400;
+      throw err;
+    }
+  }
+  if (body && typeof body.payloadB64 === "string") {
+    try {
+      const decoded = Buffer.from(body.payloadB64, "base64").toString("utf8");
+      return JSON.parse(decoded);
+    } catch {
+      const err = new Error("Invalid encoded publish payload.");
+      err.status = 400;
+      throw err;
+    }
+  }
+  return body;
 }
 
 function getBaseUrl(req) {
@@ -450,7 +476,8 @@ export function createStudioServer() {
         if (!token) {
           return sendJson(res, 401, { error: "Please sign in with GitHub before publishing." });
         }
-        const body = await readJsonBody(req);
+        const rawBody = await readJsonBody(req);
+        const body = decodePublishPayload(rawBody);
         const result = await publishUnlistedGist({
           token,
           files: body.files,

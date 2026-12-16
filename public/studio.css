@@ -55,7 +55,11 @@
 
 html, body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
   min-height: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -268,6 +272,9 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
    ========================================================================== */
 .view {
   display: none;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 .view.is-active {
@@ -331,9 +338,10 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   max-width: 13ch;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: clamp(3rem, 7vw, 5.2rem);
+  font-size: clamp(2.45rem, 7vw, 5.2rem);
   line-height: 0.92;
   letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
   color: #ffffff;
   animation: viewReveal 0.45s var(--ease) both;
 }
@@ -394,9 +402,11 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
    ========================================================================== */
 .upload-container,
 .writeups-container {
+  width: 100%;
   max-width: var(--max-width);
   margin: 0 auto;
   padding: 2.25rem var(--gutter) 4rem;
+  overflow-x: clip;
 }
 
 .upload-topbar {
@@ -467,6 +477,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   font-family: var(--font-mono);
   font-size: 0.84rem;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .banner-tag {
@@ -515,6 +526,8 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 }
 
 .editor-controls {
+  min-width: 0;
+  max-width: 100%;
   background: var(--surface);
   padding: 1.15rem;
   border-radius: 4px;
@@ -546,6 +559,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   background: rgba(225, 29, 46, 0.12);
 }
 
+.queue-card > div:first-child { min-width: 0; flex: 1; }
 .q-title { font-size: 0.8rem; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .q-sub { font-size: 0.7rem; color: var(--faint); }
 .q-actions { display: flex; gap: 0.25rem; }
@@ -627,6 +641,8 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 .editor-preview {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
   height: 76vh;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -635,7 +651,9 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 
 .preview-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 0.4rem 0.75rem;
   padding: 0.5rem 0.9rem;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -644,7 +662,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   color: var(--faint);
 }
 
-.preview-warn { color: var(--red-hot); }
+.preview-warn { color: var(--red-hot); overflow-wrap: anywhere; }
 #previewFrame { flex: 1; width: 100%; border: 0; background: var(--bg); color-scheme: dark; }
 
 /* ==========================================================================
@@ -708,7 +726,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   flex: 1;
 }
 
-.w-title { font-weight: 600; font-size: 1.04rem; }
+.w-title { font-weight: 600; font-size: 1.04rem; overflow-wrap: anywhere; }
 .w-meta {
   font-family: var(--font-mono);
   font-size: 0.82rem;
@@ -850,7 +868,7 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   }
 
   .editor-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .editor-preview {

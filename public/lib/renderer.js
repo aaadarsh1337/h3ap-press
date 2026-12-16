@@ -71,10 +71,16 @@ html {
   scroll-behavior: smooth;
   background: var(--bg);
   color: var(--text);
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -82,10 +88,12 @@ body {
   line-height: 1.72;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .reader-layout {
   width: 100%;
+  max-width: 100%;
   margin: 0 auto;
 }
 
@@ -108,6 +116,7 @@ body {
   margin: 0 auto;
   background: #040406;
   min-height: 100vh;
+  overflow-x: clip;
 }
 
 @media (min-width: 960px) {
@@ -436,6 +445,7 @@ body.is-switching .writeup-article {
   font-size: clamp(2.15rem, 4.4vw, 3.1rem);
   line-height: 1.12;
   letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
   color: var(--text-strong);
 }
 
@@ -444,6 +454,7 @@ body.is-switching .writeup-article {
   max-width: 58ch;
   font-size: 1.14rem;
   line-height: 1.56;
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 
@@ -580,11 +591,15 @@ body.is-switching .writeup-article {
    READING WORKSPACE
    ========================================================================== */
 .reader-shell {
+  width: 100%;
+  max-width: 100%;
   padding: 2rem var(--gutter) 3.5rem;
+  overflow-x: clip;
 }
 
 .article-column {
   min-width: 0;
+  max-width: 100%;
   width: 100%;
 }
 
@@ -658,7 +673,9 @@ body.is-switching .writeup-article {
    ========================================================================== */
 .writeup-article {
   width: 100%;
+  max-width: 100%;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .writeup-article img {
@@ -673,6 +690,7 @@ body.is-switching .writeup-article {
 
 .writeup-article p {
   margin: 0 0 1.15rem;
+  overflow-wrap: anywhere;
 }
 
 .writeup-article strong {
@@ -713,6 +731,11 @@ body.is-switching .writeup-article {
   text-decoration: none;
   opacity: 0;
   transition: opacity 0.15s ease;
+}
+
+.sec-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chapter-heading:hover .sec-anchor,
@@ -770,6 +793,9 @@ body.is-switching .writeup-article {
 /* Code Blocks */
 .code-frame {
   margin: 1.4rem 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
   background: var(--surface);
   border-left: 2px solid var(--author-accent);
   border-radius: 2px;
@@ -798,6 +824,9 @@ body.is-switching .writeup-article {
 .code-frame pre {
   margin: 0;
   padding: 0.75rem 1rem 1rem;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.9rem;
@@ -875,6 +904,8 @@ body.is-switching .writeup-article {
 /* Tables */
 .table-wrap {
   margin: 1.75rem 0;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
 }
 

@@ -204,6 +204,31 @@ function resolveStudioUrl(relPath) {
   return "./" + cleanRel;
 }
 
+function uint8ToBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+async function encodePublishPayload(payload) {
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  if (typeof CompressionStream === "function") {
+    try {
+      const cs = new CompressionStream("gzip");
+      const writer = cs.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+      return { gzipB64: uint8ToBase64(compressed) };
+    } catch {
+      // Fall through to plain base64
+    }
+  }
+  return { payloadB64: uint8ToBase64(bytes) };
+}
+
 async function readJsonSafe(res, label = "Server") {
   const text = await res.text();
   if (!text) return {};
@@ -408,7 +433,13 @@ function resolveBrowserInlineImages(html) {
     const rawAttr = m[2];
     if (seen.has(rawAttr)) continue;
     seen.add(rawAttr);
-    const decoded = decodeURIComponent(rawAttr.replace(/&amp;/g, "&").split(/[?#]/)[0]);
+    const rawClean = rawAttr.replace(/&amp;/g, "&").split(/[?#]/)[0];
+    let decoded = rawClean;
+    try {
+      decoded = decodeURIComponent(rawClean);
+    } catch {
+      decoded = rawClean;
+    }
     if (/^(https?:|data:|blob:)/i.test(decoded)) continue;
 
     const normalized = decoded.replace(/\\/g, "/").replace(/^\.\//, "").replace(/^\/+/, "");
@@ -1008,10 +1039,11 @@ async function init() {
     try {
       let res;
       if (state.auth.isServerHost) {
+        const encodedBody = await encodePublishPayload({ files, description: desc, gistId });
         const apiRes = await fetch(resolveStudioUrl("api/publish"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ files, description: desc, gistId })
+          body: JSON.stringify(encodedBody)
         });
         const data = await readJsonSafe(apiRes, "Publish");
         if (!apiRes.ok) {
