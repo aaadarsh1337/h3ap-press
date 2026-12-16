@@ -24,9 +24,9 @@ function buildStylesCss() {
   --font-mono: "Courier Prime", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-jp: "Noto Serif JP", serif;
 
-  --content-width: 80ch;
-  --shell-width: 1180px;
-  --gutter: clamp(1.25rem, 4vw, 3rem);
+  --content-width: 72ch;
+  --shell-width: 920px;
+  --gutter: clamp(1.25rem, 3.5vw, 2.5rem);
 }
 
 *, *::before, *::after {
@@ -78,10 +78,31 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 17.5px;
-  line-height: 1.74;
+  font-size: 17px;
+  line-height: 1.72;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+}
+
+.page-frame {
+  max-width: var(--shell-width);
+  margin: 0 auto;
+  background: #040406;
+  min-height: 100vh;
+}
+
+@media (min-width: 960px) {
+  body {
+    padding: 2rem 1.5rem 3.5rem;
+  }
+
+  .page-frame {
+    min-height: calc(100vh - 5.5rem);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 6px;
+    overflow: clip;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85);
+  }
 }
 
 ::selection {
@@ -159,8 +180,9 @@ body.is-switching .writeup-article {
   top: 0;
   z-index: 80;
   padding: 0.9rem var(--gutter);
-  background: rgba(0, 0, 0, 0.85);
+  background: rgba(4, 4, 6, 0.88);
   backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
 }
 
 .header-inner {
@@ -213,8 +235,9 @@ body.is-switching .writeup-article {
 .writeup-hero {
   position: relative;
   overflow: hidden;
-  padding: clamp(2.4rem, 5vw, 3.8rem) var(--gutter) clamp(2rem, 4vw, 2.85rem);
-  background: var(--bg);
+  padding: clamp(2.2rem, 4.5vw, 3.2rem) var(--gutter) clamp(1.85rem, 3.8vw, 2.5rem);
+  background: #040406;
+  border-bottom: 1px solid var(--line);
 }
 
 .hero-backdrop {
@@ -222,7 +245,7 @@ body.is-switching .writeup-article {
   top: 0;
   right: 0;
   bottom: 0;
-  width: min(62vw, 900px);
+  width: 72%;
   z-index: 1;
   pointer-events: none;
 }
@@ -231,7 +254,7 @@ body.is-switching .writeup-article {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.92;
+  opacity: 0.9;
   display: block;
   transition: opacity 0.45s ease, transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -240,8 +263,8 @@ body.is-switching .writeup-article {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.72) 24%, rgba(0, 0, 0, 0.08) 58%, rgba(0, 0, 0, 0.55) 100%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 24%, rgba(0, 0, 0, 0.72) 86%, #000000 100%);
+    linear-gradient(90deg, #040406 0%, rgba(4, 4, 6, 0.78) 26%, rgba(4, 4, 6, 0.12) 60%, rgba(4, 4, 6, 0.52) 100%),
+    linear-gradient(180deg, rgba(4, 4, 6, 0.45) 0%, transparent 24%, rgba(4, 4, 6, 0.72) 86%, #040406 100%);
 }
 
 @media (max-width: 760px) {
@@ -452,19 +475,18 @@ body.is-switching .writeup-article {
    READING WORKSPACE
    ========================================================================== */
 .reader-shell {
-  max-width: var(--shell-width);
   margin: 0 auto;
-  padding: 2rem var(--gutter) 4.25rem;
+  padding: 2rem var(--gutter) 3.5rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 2rem;
 }
 
-@media (min-width: 1040px) {
+@media (min-width: 880px) {
   .reader-shell.has-toc {
-    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-columns: 185px minmax(0, 1fr);
     align-items: start;
-    gap: 3.5rem;
+    gap: 2.5rem;
   }
 }
 
@@ -477,7 +499,7 @@ body.is-switching .writeup-article {
   display: none;
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 880px) {
   .reader-shell.has-toc .toc-rail {
     display: block;
     position: sticky;
@@ -532,7 +554,7 @@ body.is-switching .writeup-article {
   margin-bottom: 2rem;
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 880px) {
   .mobile-toc {
     display: none;
   }
@@ -1258,7 +1280,8 @@ export function renderWriteupBundle({
   <div class="splice-flash" id="spliceFlash" aria-hidden="true"></div>
   <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
 
-  <header class="site-header" id="siteHeader">
+  <div class="page-frame">
+    <header class="site-header" id="siteHeader">
     <div class="header-inner">
       <a href="#top" class="brand">
         <span class="brand-dot" aria-hidden="true"></span>
@@ -1327,12 +1350,13 @@ export function renderWriteupBundle({
     </div>
   </div>
 
-  <footer class="retro-footer">
-    <div class="footer-inner">
-      <span id="footerAuthor">${escapeHtml(active.author.seal)} ${escapeHtml(active.author.name)}${active.author.handle ? ` · ${escapeHtml(active.author.handle)}` : ""}</span>
-      <a href="#top" class="footer-up">↑ Top</a>
-    </div>
-  </footer>
+    <footer class="retro-footer">
+      <div class="footer-inner">
+        <span id="footerAuthor">${escapeHtml(active.author.seal)} ${escapeHtml(active.author.name)}${active.author.handle ? ` · ${escapeHtml(active.author.handle)}` : ""}</span>
+        <a href="#top" class="footer-up">↑ Top</a>
+      </div>
+    </footer>
+  </div>
 
   ${bodyScripts}
 </body>
