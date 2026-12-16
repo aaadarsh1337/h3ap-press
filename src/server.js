@@ -107,7 +107,8 @@ function getSession(req) {
 
 function createSessionCookieHeader(sid, req) {
   const publicUrl = process.env.PUBLIC_URL || "";
-  const isHttps = publicUrl.startsWith("https://") || req.headers["x-forwarded-proto"] === "https";
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+  const isHttps = publicUrl.startsWith("https://") || forwardedProto === "https";
   const parts = [
     `mp_sid=${encodeURIComponent(signValue(sid))}`,
     "Path=/",
@@ -179,7 +180,7 @@ function getBaseUrl(req) {
   if (process.env.PUBLIC_URL) {
     return process.env.PUBLIC_URL.replace(/\/+$/, "");
   }
-  const rawProto = req.headers["x-forwarded-proto"];
+  const rawProto = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
   const proto = rawProto === "https" ? "https" : "http";
   const rawHost = String(req.headers.host || "").trim();
   const safeHost = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : "127.0.0.1:4178";

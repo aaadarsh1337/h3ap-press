@@ -127,6 +127,8 @@ test("renderWriteupBundle produces readable single writeup and multi-author Reel
   assert.ok(single.files["app.js"]);
   assert.equal(single.files["plates-data.js"], undefined);
   assert.doesNotMatch(single.files["index.html"], /<body[^>]*film-on/);
+  assert.match(single.files["styles.css"], /\.article-column\s*\{\s*min-width:\s*0/);
+  assert.match(single.files["styles.css"], /\.writeup-article img\s*\{[^}]*max-width:\s*100%/);
 
   const doc2 = parseWriteup("# Beta Note\n\n## Findings\n\nBody two.", { filename: "beta.md" });
   doc2.meta.author = "Bob Park";

@@ -52,31 +52,44 @@ const state = {
     authMethods: { oauth: false, deviceFlow: false, serverEnvToken: false }
   },
   staticToken: "",
-  history: loadHistory(),
+  hasPublishedCurrent: false,
+  history: [],
   lastBundle: null
 };
 
-function loadHistory() {
-  try {
-    const raw = localStorage.getItem("mp_gist_history");
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
 function saveHistory(entry) {
   state.history = [entry, ...state.history.filter((h) => h.id !== entry.id)].slice(0, 12);
-  localStorage.setItem("mp_gist_history", JSON.stringify(state.history));
 }
 
-function syncUpdateBanner(label = "") {
+let updateGistLabel = "";
+
+function resetUploadWorkspace() {
+  state.docs = [];
+  state.selectedUid = null;
+  state.uploadedImages.clear();
+  state.lastBundle = null;
+  state.hasPublishedCurrent = false;
+  updateGistIdInput.value = "";
+  updateGistLabel = "";
+  syncUpdateBanner("");
+  publishResult.style.display = "none";
+  assetCount.textContent = "0 images";
+  previewFrame.srcdoc = "";
+  editorGrid.style.display = "none";
+  publishBtn.disabled = true;
+  exportHtmlBtn.disabled = true;
+  if (clearDraftBtn) clearDraftBtn.disabled = true;
+}
+
+function syncUpdateBanner(label = updateGistLabel) {
   const id = updateGistIdInput.value.trim();
   if (id) {
+    updateGistLabel = label || "";
     updateBanner.style.display = "";
-    updateTargetText.textContent = label ? `${label} (${id.slice(0, 10)})` : id;
+    updateTargetText.textContent = updateGistLabel ? `${updateGistLabel} (${id.slice(0, 10)})` : id;
     publishBtn.textContent = "Save Update";
   } else {
+    updateGistLabel = "";
     updateBanner.style.display = "none";
     updateTargetText.textContent = "";
     publishBtn.textContent = "Publish";
@@ -96,8 +109,11 @@ function setView(viewName, updateUrl = true) {
   const valid = ["home", "upload", "writeups"].includes(viewName) ? viewName : "home";
   if (state.view === "upload" && valid !== "upload") {
     updateGistIdInput.value = "";
-    syncUpdateBanner();
+    syncUpdateBanner("");
     publishResult.style.display = "none";
+    if (state.hasPublishedCurrent) {
+      resetUploadWorkspace();
+    }
   }
   state.view = valid;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${valid}`));
@@ -118,6 +134,7 @@ const dropzone = document.getElementById("dropzone");
 const fileInput = document.getElementById("fileInput");
 const newDraftBtn = document.getElementById("newDraftBtn");
 const loadSampleBtn = document.getElementById("loadSampleBtn");
+const clearDraftBtn = document.getElementById("clearDraftBtn");
 const exportHtmlBtn = document.getElementById("exportHtmlBtn");
 const publishBtn = document.getElementById("publishBtn");
 const assetCount = document.getElementById("assetCount");
@@ -335,10 +352,12 @@ function rebuildBundleAndPreview() {
     editorGrid.style.display = "none";
     publishBtn.disabled = true;
     exportHtmlBtn.disabled = true;
+    if (clearDraftBtn) clearDraftBtn.disabled = true;
     return;
   }
 
   editorGrid.style.display = "grid";
+  if (clearDraftBtn) clearDraftBtn.disabled = false;
   const allWarnings = [];
   const roster = getEffectiveRoster();
   const compiledDocs = state.docs.map((entry) => {
@@ -480,6 +499,7 @@ function reparseAllAndPreview() {
 }
 
 async function handleFiles(fileList) {
+  if (state.hasPublishedCurrent) resetUploadWorkspace();
   for (const file of Array.from(fileList || [])) {
     const lower = file.name.toLowerCase();
     if (lower.endsWith(".md") || lower.endsWith(".markdown")) {
@@ -608,8 +628,11 @@ async function loadWriteupsList() {
   if (!authed) return;
 
   const merged = [...remoteGists];
+  const currentOwner = state.auth.user?.login || "";
   for (const h of state.history) {
-    if (!merged.some((g) => g.id === h.id)) merged.push(h);
+    if ((!h.owner || h.owner === currentOwner) && !merged.some((g) => g.id === h.id)) {
+      merged.push(h);
+    }
   }
 
   if (merged.length === 0) {
@@ -641,6 +664,7 @@ async function loadWriteupsList() {
       setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
     });
     row.querySelector("[data-edit-id]").addEventListener("click", () => {
+      if (state.hasPublishedCurrent) resetUploadWorkspace();
       updateGistIdInput.value = g.id;
       syncUpdateBanner(g.description || g.title || "");
       setView("upload");
@@ -662,7 +686,6 @@ async function loadWriteupsList() {
           throw new Error("Sign in with GitHub first.");
         }
         state.history = state.history.filter((h) => h.id !== g.id);
-        localStorage.setItem("mp_gist_history", JSON.stringify(state.history));
         await loadWriteupsList();
       } catch (err) {
         alert(err.message);
@@ -791,11 +814,16 @@ function setupAuthDialog() {
 async function init() {
   localStorage.removeItem("mp_github_token");
   localStorage.removeItem("mp_author_profile");
+  localStorage.removeItem("mp_gist_history");
 
   document.querySelectorAll("[data-nav]").forEach((el) => {
     el.addEventListener("click", (e) => {
       e.preventDefault();
-      setView(el.dataset.nav);
+      const target = el.dataset.nav;
+      if (target === "upload" && state.view === "upload" && state.hasPublishedCurrent) {
+        resetUploadWorkspace();
+      }
+      setView(target);
     });
   });
 
@@ -827,6 +855,7 @@ async function init() {
   });
 
   newDraftBtn.addEventListener("click", () => {
+    if (state.hasPublishedCurrent) resetUploadWorkspace();
     const num = state.docs.length + 1;
     const uid = `${Date.now()}-${num}`;
     state.docs.push({
@@ -841,6 +870,7 @@ async function init() {
   });
 
   loadSampleBtn.addEventListener("click", () => {
+    if (state.hasPublishedCurrent) resetUploadWorkspace();
     const uid = `${Date.now()}-sample`;
     state.docs.push({
       uid,
@@ -851,6 +881,10 @@ async function init() {
     });
     state.selectedUid = uid;
     reparseAllAndPreview();
+  });
+
+  clearDraftBtn.addEventListener("click", () => {
+    resetUploadWorkspace();
   });
 
   exportHtmlBtn.addEventListener("click", () => {
@@ -899,14 +933,22 @@ async function init() {
         throw new Error("Sign in with GitHub first.");
       }
 
+      state.hasPublishedCurrent = true;
       publishResult.style.display = "";
       gistxyLink.href = res.gistxyUrl;
       gistxyLink.textContent = res.gistxyUrl;
       gistRawLink.href = res.gistUrl;
       gistRawLink.textContent = res.gistUrl;
-      updateGistIdInput.value = res.id;
-      syncUpdateBanner(desc);
-      saveHistory({ id: res.id, description: desc, gistUrl: res.gistUrl, gistxyUrl: res.gistxyUrl, updatedAt: new Date().toISOString() });
+      updateGistIdInput.value = "";
+      syncUpdateBanner("");
+      saveHistory({
+        id: res.id,
+        owner: res.owner || state.auth.user?.login || "",
+        description: desc,
+        gistUrl: res.gistUrl,
+        gistxyUrl: res.gistxyUrl,
+        updatedAt: new Date().toISOString()
+      });
     } catch (err) {
       if (err.message !== "Sign in with GitHub first.") alert(err.message);
     } finally {

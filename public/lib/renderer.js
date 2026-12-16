@@ -24,8 +24,8 @@ function buildStylesCss() {
   --font-mono: "Courier Prime", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-jp: "Noto Serif JP", serif;
 
-  --content-width: 68ch;
-  --shell-width: 1080px;
+  --content-width: 80ch;
+  --shell-width: 1180px;
   --gutter: clamp(1.25rem, 4vw, 3rem);
 }
 
@@ -213,13 +213,16 @@ body.is-switching .writeup-article {
 .writeup-hero {
   position: relative;
   overflow: hidden;
-  padding: clamp(2rem, 4.5vw, 3.25rem) var(--gutter) clamp(1.75rem, 3.5vw, 2.5rem);
+  padding: clamp(2.4rem, 5vw, 3.8rem) var(--gutter) clamp(2rem, 4vw, 2.85rem);
   background: var(--bg);
 }
 
 .hero-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(62vw, 900px);
   z-index: 1;
   pointer-events: none;
 }
@@ -228,7 +231,7 @@ body.is-switching .writeup-article {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.9;
+  opacity: 0.92;
   display: block;
   transition: opacity 0.45s ease, transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -237,8 +240,15 @@ body.is-switching .writeup-article {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.95) 36%, rgba(0, 0, 0, 0.48) 58%, rgba(0, 0, 0, 0.05) 84%, rgba(0, 0, 0, 0.6) 100%),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 25%, rgba(0, 0, 0, 0.78) 88%, #000000 100%);
+    linear-gradient(90deg, #000000 0%, rgba(0, 0, 0, 0.72) 24%, rgba(0, 0, 0, 0.08) 58%, rgba(0, 0, 0, 0.55) 100%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.5) 0%, transparent 24%, rgba(0, 0, 0, 0.72) 86%, #000000 100%);
+}
+
+@media (max-width: 760px) {
+  .hero-backdrop {
+    width: 100%;
+    opacity: 0.48;
+  }
 }
 
 .hero-inner {
@@ -246,10 +256,12 @@ body.is-switching .writeup-article {
   z-index: 3;
   max-width: var(--shell-width);
   margin: 0 auto;
+  min-width: 0;
 }
 
 .hero-copy {
-  max-width: var(--content-width);
+  max-width: min(100%, 66ch);
+  min-width: 0;
 }
 
 .meta-line {
@@ -448,12 +460,17 @@ body.is-switching .writeup-article {
   gap: 2rem;
 }
 
-@media (min-width: 1120px) {
+@media (min-width: 1040px) {
   .reader-shell.has-toc {
-    grid-template-columns: 200px minmax(0, var(--content-width));
-    justify-content: center;
+    grid-template-columns: 220px minmax(0, 1fr);
+    align-items: start;
     gap: 3.5rem;
   }
+}
+
+.article-column {
+  min-width: 0;
+  width: 100%;
 }
 
 .toc-rail {
@@ -538,8 +555,14 @@ body.is-switching .writeup-article {
 .writeup-article {
   max-width: var(--content-width);
   width: 100%;
-  margin: 0 auto;
+  margin: 0;
   min-width: 0;
+}
+
+.writeup-article img {
+  display: block;
+  max-width: 100%;
+  height: auto;
 }
 
 .writeup-article > *:first-child {
@@ -718,11 +741,14 @@ body.is-switching .writeup-article {
 /* Inline Figures (Unboxed & Clean) */
 .md-figure {
   margin: 1.55rem 0;
+  max-width: 100%;
 }
 
 .md-inline-img {
   display: block;
+  width: auto;
   max-width: 100%;
+  max-height: 75vh;
   height: auto;
   margin: 0 auto;
   border-radius: 3px;
