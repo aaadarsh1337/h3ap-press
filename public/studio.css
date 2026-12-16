@@ -30,6 +30,12 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
 code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
@@ -641,11 +647,10 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
 
 .writeup-row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: 0.9rem 1.1rem;
+  gap: 1.25rem;
+  padding: 0.95rem 1.15rem;
   background: var(--surface);
   border-radius: 4px;
   border-left: 2px solid transparent;
@@ -658,9 +663,38 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   transform: translateX(2px);
 }
 
+.w-info {
+  min-width: 0;
+  flex: 1;
+}
+
 .w-title { font-weight: 600; font-size: 1.04rem; }
-.w-meta { font-family: var(--font-mono); font-size: 0.82rem; color: var(--muted); margin-top: 0.24rem; }
-.w-actions { display: flex; gap: 0.5rem; }
+.w-meta {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-top: 0.28rem;
+  word-break: break-all;
+}
+.w-meta a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.25);
+}
+.w-meta a:hover { color: var(--red-hot); }
+.w-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 760px) {
+  .writeup-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 
 /* ==========================================================================
    DIALOGS
@@ -736,6 +770,36 @@ code { font-family: var(--font-mono); color: var(--red-hot); font-size: 0.9em; }
   font-weight: 700;
   letter-spacing: 0.18em;
   color: #ffffff;
+}
+
+.site-footer {
+  margin-top: auto;
+  border-top: 1px solid var(--line);
+  padding: 1.25rem var(--gutter);
+}
+
+.site-footer-inner {
+  max-width: var(--max-width);
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--faint);
+}
+
+.site-footer a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: rgba(225, 29, 46, 0.45);
+  transition: color 0.18s ease;
+}
+
+.site-footer a:hover {
+  color: var(--red-hot);
 }
 
 @media (max-width: 920px) {

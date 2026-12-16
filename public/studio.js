@@ -94,6 +94,11 @@ function viewFromPath(pathname) {
 
 function setView(viewName, updateUrl = true) {
   const valid = ["home", "upload", "writeups"].includes(viewName) ? viewName : "home";
+  if (state.view === "upload" && valid !== "upload") {
+    updateGistIdInput.value = "";
+    syncUpdateBanner();
+    publishResult.style.display = "none";
+  }
   state.view = valid;
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${valid}`));
   document.querySelectorAll(".nav-link[data-nav]").forEach((l) => {
@@ -136,7 +141,6 @@ const publishResult = document.getElementById("publishResult");
 const gistxyLink = document.getElementById("gistxyLink");
 const gistRawLink = document.getElementById("gistRawLink");
 const copyGistxyBtn = document.getElementById("copyGistxyBtn");
-const copyGistRawBtn = document.getElementById("copyGistRawBtn");
 const updateBanner = document.getElementById("updateBanner");
 const updateTargetText = document.getElementById("updateTargetText");
 const clearUpdateBtn = document.getElementById("clearUpdateBtn");
@@ -620,13 +624,12 @@ async function loadWriteupsList() {
     const safeUrl = /^https?:\/\//i.test(String(g.gistxyUrl || "")) ? g.gistxyUrl : "#";
     const safeGistUrl = /^https?:\/\//i.test(String(g.gistUrl || "")) ? g.gistUrl : "#";
     row.innerHTML = `
-      <div>
+      <div class="w-info">
         <div class="w-title">${escapeHtml(g.description || g.title || "Untitled Writeup")}</div>
-        <div class="w-meta">${escapeHtml(dateStr)} · Unlisted · <a href="${escapeHtml(safeGistUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeGistUrl)}</a></div>
+        <div class="w-meta">${escapeHtml(dateStr)} · Raw: <a href="${escapeHtml(safeGistUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(safeGistUrl)}</a></div>
       </div>
       <div class="w-actions">
         <button type="button" class="btn-ghost" data-copy-url="${escapeHtml(safeUrl)}">Copy link</button>
-        <button type="button" class="btn-ghost" data-copy-gist="${escapeHtml(safeGistUrl)}">Copy gist</button>
         <button type="button" class="btn-ghost" data-edit-id="${escapeHtml(g.id)}">Update</button>
         <button type="button" class="btn-ghost btn-danger" data-delete-id="${escapeHtml(g.id)}">Delete</button>
         <a class="btn-primary" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">Open ↗</a>
@@ -636,11 +639,6 @@ async function loadWriteupsList() {
       await navigator.clipboard.writeText(g.gistxyUrl);
       e.target.textContent = "Copied";
       setTimeout(() => { e.target.textContent = "Copy link"; }, 1500);
-    });
-    row.querySelector("[data-copy-gist]").addEventListener("click", async (e) => {
-      await navigator.clipboard.writeText(safeGistUrl);
-      e.target.textContent = "Copied";
-      setTimeout(() => { e.target.textContent = "Copy gist"; }, 1500);
     });
     row.querySelector("[data-edit-id]").addEventListener("click", () => {
       updateGistIdInput.value = g.id;
@@ -922,13 +920,6 @@ async function init() {
     await navigator.clipboard.writeText(gistxyLink.textContent);
     copyGistxyBtn.textContent = "Copied";
     setTimeout(() => { copyGistxyBtn.textContent = "Copy"; }, 1600);
-  });
-
-  copyGistRawBtn.addEventListener("click", async () => {
-    if (!gistRawLink.textContent) return;
-    await navigator.clipboard.writeText(gistRawLink.textContent);
-    copyGistRawBtn.textContent = "Copied";
-    setTimeout(() => { copyGistRawBtn.textContent = "Copy"; }, 1600);
   });
 
   updateGistIdInput.addEventListener("input", () => syncUpdateBanner());
